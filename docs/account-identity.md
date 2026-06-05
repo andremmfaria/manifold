@@ -341,3 +341,75 @@ All identity endpoints use `404` (not `403`) for non-existent or inaccessible re
 - **Tier 1 hash is always written alongside the legacy `dedup_hash`.** During the transition period, both columns are populated on every upserted transaction row so neither unique constraint is violated.
 - **The `MULTI_CURRENCY_PROVIDERS` frozenset is currently empty.** Currency does not participate in the identifier match key for any current provider. The sentinel `"-"` fills the `currency` column in the unique constraint so it is never NULL.
 - **Assertions are stored at the account-pair level, not the identity level.** This means they survive identity churn — if identities are merged and re-split, the assertion remains anchored to the original account UUIDs and continues to be honoured.
+
+---
+
+## Cross-Provider Dedup: Unique-Account-Per-Provider Expectation and Design Constraints
+
+### Core invariant
+
+Each physical bank account is expected to be connected through **exactly one provider connection**. The Account Identity subsystem is designed around this topology: the auto-resolution path (`resolve_account_identity`) merges accounts when they expose matching strong identifiers, and Tier 1 `identity_dedup_hash` (identity_id + provider_transaction_id) collapses duplicate transactions within a shared identity at sync time.
+
+Connecting the same physical account through **multiple providers simultaneously** — e.g. the same current account reached via both a TrueLayer connection and a future Open Finance connection — is an unsupported topology for automatic identification and deduplication. This is not a gap to fill with a smarter algorithm; it is an architectural boundary imposed by concrete technical constraints documented below.
+
+### Why most accounts are deduped correctly (the happy path)
+
+The vast majority of real-world cases work without any user action:
+
+1. **Strong-identifier auto-resolution.** `resolve_account_identity` (`domain/account_identity.py`) extracts IBAN, UK sort-code+account-number (SCAN), and US routing+account-number (ABA) from each account and looks them up by HMAC. When two accounts share a matching identifier — even across different connections or provider types — they are auto-merged into one `AccountIdentity` node. This covers reconnects, provider re-auths that assign a new `account_id`, and the common case of two connections to the same institution both exposing the same IBAN or SCAN.
+
+2. **Tier 1 dedup collapses transactions after auto-merge.** Once two accounts share an `identity_id`, `compute_tier1_hash` (`domain/transaction_fingerprint.py`) produces the same `identity_dedup_hash` for the same `provider_transaction_id` under that identity — regardless of which connection fetched the transaction. The sync engine (`SyncEngine._sync_transactions`, `sync_engine.py`) upserts on `identity_dedup_hash`, so the second sync of the same physical transaction updates the existing row rather than inserting a duplicate. The `tier1_collapse_stale_duplicate` log event marks pre-existing duplicate rows that are collapsed when a post-merge re-sync runs.
+
+3. **Move A: post-merge sync acceleration.** When a user manually merges two accounts via `POST /api/v1/identities/merge`, the merge handler (`api/identities.py`) enqueues a `sync_connection` Taskiq task for every `ProviderConnection` under the survivor identity (logged as `merge_post_sync_enqueued`). This ensures Tier 1 dedup collapses pre-existing duplicates immediately, rather than waiting for the next scheduled sync. The collapse is handled by `_sync_transactions` in `sync_engine.py` via the Tier 1 upsert path.
+
+For normal usage — each account reached through a single provider, or via providers that both expose a matching strong identifier — dedup is fully automatic and requires no user intervention.
+
+### Why cross-provider same-account dedup without a shared identifier is hard and unsupported
+
+When the same physical account is reached through two providers that do not share a common IBAN or SCAN, the two accounts land in separate `AccountIdentity` nodes. No automatic bridge exists. The following technical constraints were evaluated and each ruled out a reliable automatic approach:
+
+**1. `content_hash` is identity-scoped and cannot cross identity boundaries.**
+
+`compute_content_hash` (`domain/transaction_fingerprint.py`) includes `identity_id` in its HMAC preimage:
+
+```
+identity_id + ':' + str(amount) + ':' + date_part + ':' + normalized_description
+```
+
+Two accounts under *different* `AccountIdentity` nodes — which is exactly the pre-merge state for any cross-provider pair without shared identifiers — have different `identity_id` values. The same underlying transaction produces different `content_hash` values for each account. `content_hash` cannot be used as a cross-identity similarity signal. It is strictly intra-identity, scoped by design to prevent cross-user comparison.
+
+**2. Raw transaction fields are encrypted at rest and cannot be compared in SQL.**
+
+`amount`, `transaction_date`, and `description` on the `Transaction` model are stored as `EncryptedDecimal` / `EncryptedText` (`models/transaction.py`). The ciphertext uses AES-GCM with a random nonce, so the same plaintext produces a different ciphertext on every write. The database cannot index, compare, or group by these columns. Detecting overlapping transactions between two accounts therefore requires decrypting every candidate row from both accounts into application memory under the user DEK — O(pairs × transactions) decryption — and performing the comparison in Python. This is not practical as a routine suggestion-time computation for users with large transaction histories.
+
+The current `suggest_merges` implementation (`domain/account_identity.py`) demonstrates this constraint: it loads raw `(amount, transaction_date, description)` tuples for both candidate accounts into Python, decrypts them via the active DEK context, normalises descriptions using `normalize_description` (`domain/transaction_fingerprint.py`), and intersects the resulting sets. This approach requires the full DEK context active, decrypts all rows from both accounts, and scales poorly beyond a few hundred rows per account.
+
+**3. `suggest_merges` requires matching `provider_type` as a hard gate.**
+
+The heuristic scorer in `suggest_merges` (`domain/account_identity.py`) gates on `provider_type` equality before scoring any pair:
+
+```python
+if pt_i != pt_j:
+    continue
+```
+
+This means pairs from different provider types are never evaluated and never appear in suggestions. The gate exists because the other scoring signals — display name similarity, account type, currency — are calibrated for same-institution same-provider comparisons. Lifting the gate without recalibrating all signals would widen the false-positive surface to unrelated accounts at different institutions that happen to share a generic name or currency.
+
+**4. Probabilistic signals are unsafe for destructive action in a finance ledger.**
+
+Transaction-overlap is a heuristic. Transfers between two accounts at the same institution, joint accounts where both holders see the same transactions, and shared recurring bills (e.g. two accounts both paying the same subscription on the same date for the same amount) all produce transaction overlap without the accounts being the same physical account. A finance application must not auto-merge or auto-hide transactions on a probabilistic signal (see `.plans/cross-connection-account-identity.md` §13.6: "No identity is ever merged without an explicit user action. Precision over recall — a noisy suggester is worse than none."). The risk of an invisible false merge — a real transaction disappearing from a user's ledger — is categorically worse than the risk of a visible duplicate the user can report.
+
+A transaction-overlap suggestion signal was evaluated as Move B of `.plans/merge-sync-and-overlap-suggestion.md`. After implementation and review, it was **rejected and reverted** for the reasons above. The record is preserved here so the same approach is not re-attempted.
+
+### Recommended usage and the supported recovery path
+
+**Normal setup:** connect each account through a single provider. If the same institution is accessible via multiple providers, prefer providers that expose a strong identifier (IBAN or SCAN). `resolve_account_identity` will auto-merge the accounts on the first sync that observes a matching identifier, and Tier 1 dedup will handle the transactions.
+
+**Duplicate slips through (same physical account, two providers, no shared strong identifier, different display names):** this is handled by the existing manual flow:
+
+1. The user notices duplicate accounts in the accounts list.
+2. The user calls `POST /api/v1/identities/merge` with both account IDs. This merges them into one `AccountIdentity` with the oldest account as master, writes a `same` assertion for the pair, and enqueues a `sync_connection` task for each connection under the survivor identity.
+3. The triggered sync runs `_sync_transactions`, which collapses Tier 1 duplicate transactions into single rows via the `identity_dedup_hash` upsert path.
+4. Unique transactions from both connections are preserved. Only true same-physical-transaction duplicates (same `provider_transaction_id` under the unified `identity_id`) are collapsed.
+
+The manual merge path is the correct and supported resolution for the cross-provider same-account case. It requires explicit user confirmation — which is the appropriate gate on an action that restructures the identity graph and may affect transaction dedup decisions.

@@ -718,28 +718,6 @@ async def _recompute_master(session: AsyncSession, identity_id: str) -> None:
 # with aggregated=False.
 IDENTITY_AGGREGATION_ENABLED: bool = False
 
-# ---------------------------------------------------------------------------
-# Move B — transaction-overlap signal constants (suggest_merges).
-# Conservative first-pass calibration; tune after observing production data.
-# ---------------------------------------------------------------------------
-
-# Both accounts must have at least this many eligible raw-tuple rows before
-# the overlap ratio is computed.  Prevents thin-account false positives.
-# A row is eligible when amount, transaction_date, AND a normalizable description
-# are all non-None (the same eligibility gate as compute_content_hash).
-MIN_OVERLAP_ELIGIBLE_TXN_COUNT: int = 10
-
-# Fraction of the smaller account's eligible transactions whose
-# (amount, date, normalized_description) tuple must also appear in the other
-# account for a "strong" overlap signal.
-OVERLAP_STRONG_THRESHOLD: float = 0.7
-
-# Lower bound for a "moderate" overlap signal.
-OVERLAP_WEAK_THRESHOLD: float = 0.4
-
-# Score contribution for a strong overlap; halved for moderate.
-OVERLAP_WEIGHT: float = 0.4
-
 
 # ---------------------------------------------------------------------------
 # Phase 6 — assertion writers
@@ -1326,32 +1304,6 @@ async def suggest_merges(
     for assertion in dnm_result.scalars().all():
         dnm_pairs.add((str(assertion.account_a_id), str(assertion.account_b_id)))
 
-    # Lazy imports for Move B overlap signal.  Placed here (before the loop)
-    # so the definition and import cost is paid once, not per pair.
-    from manifold.domain.transaction_fingerprint import (  # noqa: PLC0415
-        normalize_description as _norm_desc,
-    )
-    from manifold.models.transaction import Transaction as _Txn  # noqa: PLC0415
-
-    def _eligible_tuples(txn_rows: list) -> set[tuple]:
-        """Return the set of (amount, date, normalized_desc) tuples for eligible rows.
-
-        A row is eligible when all three fields are non-None after normalization.
-        Encrypted fields are already decrypted by SQLAlchemy's type processors
-        because the DEK context is active (suggest_merges is always called inside
-        with_user_dek).
-        """
-        result: set[tuple] = set()
-        for r in txn_rows:
-            if r.amount is None or not r.transaction_date:
-                continue
-            norm = _norm_desc(r.description)
-            if norm is None:
-                continue
-            date_part = str(r.transaction_date).strip()[:10]
-            result.add((r.amount, date_part, norm))
-        return result
-
     suggestions: list[dict] = []
 
     for i, (acct_i, pt_i) in enumerate(rows):
@@ -1401,57 +1353,12 @@ async def suggest_merges(
             score += 0.1
             reasons.append("same_provider")
 
-            # Transaction-overlap signal (Move B).
-            # WHY Python-side: all raw fields (amount, transaction_date,
-            # description) are encrypted at rest (EncryptedDecimal/EncryptedText).
-            # SQL cannot compare ciphertext.  content_hash encodes identity_id in
-            # its preimage — dead for cross-identity pairs.  The DEK context is
-            # active, so type processors decrypt on load.
-            # _eligible_tuples and lazy imports are defined above the loop.
-            txns_a_result = await session.execute(
-                select(_Txn.amount, _Txn.transaction_date, _Txn.description).where(
-                    _Txn.account_id == acct_i.id,
-                )
-            )
-            txns_b_result = await session.execute(
-                select(_Txn.amount, _Txn.transaction_date, _Txn.description).where(
-                    _Txn.account_id == acct_j.id,
-                )
-            )
-
-            tuples_a = _eligible_tuples(txns_a_result.all())
-            tuples_b = _eligible_tuples(txns_b_result.all())
-
-            eligible_a = len(tuples_a)
-            eligible_b = len(tuples_b)
-            min_eligible = min(eligible_a, eligible_b)
-
-            if min_eligible < MIN_OVERLAP_ELIGIBLE_TXN_COUNT:
-                logger.debug(
-                    "overlap_signal_skipped_insufficient_eligible",
-                    account_a_id=str(acct_i.id),
-                    account_b_id=str(acct_j.id),
-                    eligible_a=eligible_a,
-                    eligible_b=eligible_b,
-                    min_required=MIN_OVERLAP_ELIGIBLE_TXN_COUNT,
-                )
-            else:
-                shared = len(tuples_a & tuples_b)
-                overlap_ratio = shared / min_eligible
-
-                if overlap_ratio >= OVERLAP_STRONG_THRESHOLD:
-                    score += OVERLAP_WEIGHT
-                    reasons.append(f"high_txn_overlap ({overlap_ratio:.0%})")
-                elif overlap_ratio >= OVERLAP_WEAK_THRESHOLD:
-                    score += OVERLAP_WEIGHT * 0.5
-                    reasons.append(f"moderate_txn_overlap ({overlap_ratio:.0%})")
-
             if score >= 0.8:
                 suggestions.append(
                     {
                         "account_a_id": a_id,
                         "account_b_id": b_id,
-                        "score": round(min(score, 1.0), 4),
+                        "score": round(score, 4),
                         "reasons": reasons,
                     }
                 )
@@ -1464,11 +1371,7 @@ async def suggest_merges(
 __all__ = [
     "CURRENCY_SENTINEL",
     "IDENTITY_AGGREGATION_ENABLED",
-    "MIN_OVERLAP_ELIGIBLE_TXN_COUNT",
     "MULTI_CURRENCY_PROVIDERS",
-    "OVERLAP_STRONG_THRESHOLD",
-    "OVERLAP_WEAK_THRESHOLD",
-    "OVERLAP_WEIGHT",
     "IdentifierRow",
     "IdentityMergeService",
     "IdentityUnmergeService",
