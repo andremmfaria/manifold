@@ -456,3 +456,59 @@ async def test_resync_after_identity_assigned_backfills_hash_no_duplicate(
         assert rows[0].identity_dedup_hash == expected_hash, (
             "identity_dedup_hash must be backfilled on the existing row after re-sync"
         )
+
+
+# ── Move A (A-3): post-merge sync collapses Tier 1 duplicates ────────────────
+
+
+@pytest.mark.asyncio
+async def test_post_merge_sync_collapses_tier1_duplicates(
+    db_session: AsyncSession,
+) -> None:
+    """Move A (A-3): after a manual merge, running _sync_transactions for each
+    connection under the survivor identity collapses Tier 1 duplicate transactions
+    (same provider_transaction_id, same identity post-merge) to a single row.
+
+    Seed:
+      - user, two connections, one shared identity (post-merge state), two accounts
+      - no transactions pre-seeded
+    Steps:
+      1. Sync connection A → inserts one row.
+      2. Sync connection B with the same txn → Tier 1 hit → zero new inserts.
+      3. Assert exactly one Transaction row exists under the shared identity_dedup_hash.
+
+    This mirrors exactly what happens when Move A enqueues a sync after merge:
+    the first sync_connection inserts/backfills, the second is a no-op update.
+    """
+    with _enc.user_dek_context(_TEST_DEK):
+        user = await _make_user(db_session)
+        conn_a = await _make_connection(db_session, user)
+        conn_b = await _make_connection(db_session, user)
+
+        # Both accounts share one identity from the start — this is the post-merge state.
+        identity = await _make_identity(db_session, user)
+        account_a = await _make_account(db_session, user, conn_a, identity)
+        account_b = await _make_account(db_session, user, conn_b, identity)
+
+        shared_txn_id = "TXN-MERGE-DEDUP-001"
+        txn = _make_txn_item(shared_txn_id, amount=Decimal("12.34"), description="TEST COFFEE")
+
+        # Sync connection A first — one row inserted.
+        count_a = await _do_sync_transactions(db_session, conn_a, account_a, [txn])
+        assert count_a == 1
+
+        # Sync connection B — Tier 1 hits the row from connection A → no new insert.
+        count_b = await _do_sync_transactions(db_session, conn_b, account_b, [txn])
+        assert count_b == 0, "Tier 1 dedup: second connection must not produce a new row"
+
+        await db_session.flush()
+
+        # Exactly ONE transaction row must survive under this identity_dedup_hash.
+        expected_hash = compute_tier1_hash(str(identity.id), shared_txn_id, secret_key=SECRET_KEY)
+        result = await db_session.execute(
+            select(Transaction).where(Transaction.identity_dedup_hash == expected_hash)
+        )
+        rows = result.scalars().all()
+        assert len(rows) == 1, (
+            f"Expected exactly 1 row after post-merge sync (Tier 1 dedup), found {len(rows)}"
+        )

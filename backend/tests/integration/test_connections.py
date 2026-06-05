@@ -1,16 +1,21 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from sqlalchemy import select
 
 from manifold.models.account import Account
+from manifold.models.account_identity import AccountIdentity
+from manifold.models.account_identity_assertion import AccountIdentityAssertion
 from manifold.models.alarm import AlarmAccountAssignment, AlarmDefinition
 from manifold.models.balance import Balance
 from manifold.models.card import Card
 from manifold.models.direct_debit import DirectDebit
 from manifold.models.event import Event
+from manifold.models.oauth_state import OAuthState
 from manifold.models.pending_transaction import PendingTransaction
 from manifold.models.provider_connection import ProviderConnection
 from manifold.models.recurrence_profile import RecurrenceProfile
@@ -166,6 +171,28 @@ async def _build_connection_with_data(db_session, user):
         )
         db_session.add(assignment)
 
+        # AccountIdentity whose master points at this account (nullable FK → accounts.id).
+        # Identities are user-level nodes: the row must survive the delete with its
+        # master_account_id cleared, not be deleted.
+        identity = AccountIdentity(
+            user_id=str(user.id),
+            master_account_id=str(account.id),
+            origin="auto",
+        )
+        db_session.add(identity)
+
+        # AccountIdentityAssertion — NOT NULL FKs to accounts.id on both sides; must be
+        # deleted along with the account or the cascade hits a FOREIGN KEY constraint.
+        assertion_identity = AccountIdentityAssertion(
+            user_id=str(user.id),
+            kind="same",
+            account_a_id=str(account.id),
+            account_b_id=str(account.id),
+            created_at=datetime.now(UTC),
+        )
+        db_session.add(assertion_identity)
+        await db_session.flush()
+
         await db_session.commit()
 
         return (
@@ -184,6 +211,8 @@ async def _build_connection_with_data(db_session, user):
             sync_run_conn,
             alarm,
             assignment,
+            identity,
+            assertion_identity,
         )
 
 
@@ -249,6 +278,8 @@ async def test_delete_connection_cascades_all_children(client, test_user, db_ses
         sync_run_conn,
         alarm,
         assignment,
+        identity,
+        assertion_identity,
     ) = await _build_connection_with_data(db_session, user)
 
     # Capture all IDs as plain strings BEFORE the HTTP call — after expire_all()
@@ -269,6 +300,8 @@ async def test_delete_connection_cascades_all_children(client, test_user, db_ses
     sync_run_conn_id = str(sync_run_conn.id)
     alarm_id = str(alarm.id)
     assignment_id = str(assignment.id)
+    identity_id = str(identity.id)
+    assertion_identity_id = str(assertion_identity.id)
 
     response = await client.delete(f"/api/v1/connections/{connection_id}")
     assert response.status_code == 204
@@ -312,6 +345,16 @@ async def test_delete_connection_cascades_all_children(client, test_user, db_ses
     assert not await exists(AlarmAccountAssignment, assignment_id)
     # AlarmDefinition preserved (user-level, not connection-level).
     assert await exists(AlarmDefinition, alarm_id)
+    # AccountIdentityAssertion gone (NOT NULL FKs to the removed account).
+    assert not await exists(AccountIdentityAssertion, assertion_identity_id)
+    # AccountIdentity preserved (user-level node) but its master pointer cleared.
+    assert await exists(AccountIdentity, identity_id)
+    master = await db_session.execute(
+        select(AccountIdentity.__table__.c.master_account_id).where(
+            AccountIdentity.__table__.c.id == identity_id
+        )
+    )
+    assert master.scalar_one() is None
 
 
 @pytest.mark.asyncio
@@ -379,3 +422,212 @@ async def test_delete_connection_404_for_missing_id(client, test_user):
 
     response = await client.delete("/api/v1/connections/00000000-0000-0000-0000-000000000000")
     assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_list_connections_returns_all_in_scope(client, test_user, db_session):
+    """Every connection in scope is listed. Under the consent-gated invariant, OAuth rows
+    only exist after consent succeeds, so there are no inactive orphans to hide — a lingering
+    OAuthState no longer suppresses its connection from the list."""
+    user, password = test_user
+
+    enc = EncryptionService()
+    dek = enc.decrypt_dek(user.encrypted_dek)
+    with enc.user_dek_context(dek):
+        # 1. Completed OAuth connection — shown.
+        active = ProviderConnection(
+            user_id=str(user.id),
+            provider_type="truelayer",
+            display_name="Completed",
+            status="active",
+            auth_status="connected",
+        )
+        # 2. Legacy inactive OAuth row with a lingering OAuthState — pre-dates the migration;
+        #    no longer hidden now that the list filter is gone.
+        abandoned = ProviderConnection(
+            user_id=str(user.id),
+            provider_type="truelayer",
+            display_name="Abandoned",
+            status="inactive",
+            auth_status="connected",
+        )
+        # 3. File/credential connection mid-setup — inactive, NO OAuthState — shown.
+        file_pending = ProviderConnection(
+            user_id=str(user.id),
+            provider_type="json",
+            display_name="File pending",
+            status="inactive",
+            auth_status="connected",
+        )
+        db_session.add_all([active, abandoned, file_pending])
+        await db_session.flush()
+
+        db_session.add(
+            OAuthState(
+                state="abandoned-state-token",
+                provider_type="truelayer",
+                connection_id=str(abandoned.id),
+                user_id=str(user.id),
+                expires_at=datetime.now(UTC) + timedelta(minutes=5),
+            )
+        )
+        await db_session.commit()
+
+    active_id, abandoned_id, file_id = str(active.id), str(abandoned.id), str(file_pending.id)
+
+    await _login(client, user.username, password)
+    response = await client.get("/api/v1/connections")
+    assert response.status_code == 200
+    ids = {item["id"] for item in response.json()}
+
+    assert active_id in ids
+    assert file_id in ids
+    assert abandoned_id in ids
+
+
+# ── Move A: merge triggers dedup sync enqueue ─────────────────────────────────
+
+
+async def _build_two_connections_for_merge(db_session, user):
+    """Seed two connections, each with one account, no identity assigned yet."""
+    enc = EncryptionService()
+    dek = enc.decrypt_dek(user.encrypted_dek)
+    with enc.user_dek_context(dek):
+        conn_a = ProviderConnection(
+            user_id=str(user.id),
+            provider_type="json",
+            display_name="Merge conn A",
+            status="active",
+            auth_status="connected",
+            credentials_encrypted={},
+            config={},
+        )
+        conn_b = ProviderConnection(
+            user_id=str(user.id),
+            provider_type="json",
+            display_name="Merge conn B",
+            status="active",
+            auth_status="connected",
+            credentials_encrypted={},
+            config={},
+        )
+        db_session.add_all([conn_a, conn_b])
+        await db_session.flush()
+
+        acct_a = Account(
+            user_id=str(user.id),
+            provider_connection_id=str(conn_a.id),
+            provider_account_id="merge-prov-a",
+            account_type="current",
+            currency="GBP",
+            display_name="Merge account A",
+            is_active=True,
+            raw_payload={},
+        )
+        acct_b = Account(
+            user_id=str(user.id),
+            provider_connection_id=str(conn_b.id),
+            provider_account_id="merge-prov-b",
+            account_type="current",
+            currency="GBP",
+            display_name="Merge account B",
+            is_active=True,
+            raw_payload={},
+        )
+        db_session.add_all([acct_a, acct_b])
+        await db_session.commit()
+
+    return conn_a, conn_b, acct_a, acct_b
+
+
+@pytest.mark.asyncio
+async def test_merge_enqueues_sync_for_survivor_connections(client, test_user, db_session):
+    """Move A (A-2): POST /identities/merge enqueues one sync per distinct connection
+    under the survivor identity, and returns HTTP 200 / MergeResponse even when kiq raises.
+    """
+    user, password = test_user
+    await _login(client, user.username, password)
+
+    conn_a, conn_b, acct_a, acct_b = await _build_two_connections_for_merge(db_session, user)
+    acct_a_id = str(acct_a.id)
+    acct_b_id = str(acct_b.id)
+    conn_a_id = str(conn_a.id)
+    conn_b_id = str(conn_b.id)
+
+    # ── sub-test 1: kiq succeeds — assert called once per distinct connection ──
+    mock_kiq = AsyncMock(return_value=None)
+    with patch("manifold.tasks.sync.sync_connection.kiq", mock_kiq):
+        response = await client.post(
+            "/api/v1/identities/merge",
+            json={"account_ids": [acct_a_id, acct_b_id]},
+        )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert "identity_id" in data
+    assert set(data["account_ids"]) == {acct_a_id, acct_b_id}
+
+    # kiq must be called once for each distinct connection under the survivor.
+    assert mock_kiq.call_count == 2
+    called_with = {call.args[0] for call in mock_kiq.call_args_list}
+    assert called_with == {conn_a_id, conn_b_id}
+
+    # ── sub-test 2: kiq raises — HTTP 200 still returned, no exception propagated ──
+    # Need a fresh pair of accounts (previous merge already joined them).
+    enc = EncryptionService()
+    dek = enc.decrypt_dek(user.encrypted_dek)
+    with enc.user_dek_context(dek):
+        conn_c = ProviderConnection(
+            user_id=str(user.id),
+            provider_type="json",
+            display_name="Merge conn C",
+            status="active",
+            auth_status="connected",
+            credentials_encrypted={},
+            config={},
+        )
+        conn_d = ProviderConnection(
+            user_id=str(user.id),
+            provider_type="json",
+            display_name="Merge conn D",
+            status="active",
+            auth_status="connected",
+            credentials_encrypted={},
+            config={},
+        )
+        db_session.add_all([conn_c, conn_d])
+        await db_session.flush()
+
+        acct_c = Account(
+            user_id=str(user.id),
+            provider_connection_id=str(conn_c.id),
+            provider_account_id="merge-prov-c",
+            account_type="current",
+            currency="GBP",
+            display_name="Merge account C",
+            is_active=True,
+            raw_payload={},
+        )
+        acct_d = Account(
+            user_id=str(user.id),
+            provider_connection_id=str(conn_d.id),
+            provider_account_id="merge-prov-d",
+            account_type="current",
+            currency="GBP",
+            display_name="Merge account D",
+            is_active=True,
+            raw_payload={},
+        )
+        db_session.add_all([acct_c, acct_d])
+        await db_session.commit()
+
+    failing_kiq = AsyncMock(side_effect=RuntimeError("Redis down"))
+    with patch("manifold.tasks.sync.sync_connection.kiq", failing_kiq):
+        response2 = await client.post(
+            "/api/v1/identities/merge",
+            json={"account_ids": [str(acct_c.id), str(acct_d.id)]},
+        )
+
+    # Must still succeed — enqueue failure must not affect the HTTP response.
+    assert response2.status_code == 200
+    assert "identity_id" in response2.json()
