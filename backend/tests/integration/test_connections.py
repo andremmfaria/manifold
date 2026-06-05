@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from decimal import Decimal
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from sqlalchemy import select
@@ -379,3 +380,151 @@ async def test_delete_connection_404_for_missing_id(client, test_user):
 
     response = await client.delete("/api/v1/connections/00000000-0000-0000-0000-000000000000")
     assert response.status_code == 404
+
+
+# ── Move A: merge triggers dedup sync enqueue ─────────────────────────────────
+
+
+async def _build_two_connections_for_merge(db_session, user):
+    """Seed two connections, each with one account, no identity assigned yet."""
+    enc = EncryptionService()
+    dek = enc.decrypt_dek(user.encrypted_dek)
+    with enc.user_dek_context(dek):
+        conn_a = ProviderConnection(
+            user_id=str(user.id),
+            provider_type="json",
+            display_name="Merge conn A",
+            status="active",
+            auth_status="connected",
+            credentials_encrypted={},
+            config={},
+        )
+        conn_b = ProviderConnection(
+            user_id=str(user.id),
+            provider_type="json",
+            display_name="Merge conn B",
+            status="active",
+            auth_status="connected",
+            credentials_encrypted={},
+            config={},
+        )
+        db_session.add_all([conn_a, conn_b])
+        await db_session.flush()
+
+        acct_a = Account(
+            user_id=str(user.id),
+            provider_connection_id=str(conn_a.id),
+            provider_account_id="merge-prov-a",
+            account_type="current",
+            currency="GBP",
+            display_name="Merge account A",
+            is_active=True,
+            raw_payload={},
+        )
+        acct_b = Account(
+            user_id=str(user.id),
+            provider_connection_id=str(conn_b.id),
+            provider_account_id="merge-prov-b",
+            account_type="current",
+            currency="GBP",
+            display_name="Merge account B",
+            is_active=True,
+            raw_payload={},
+        )
+        db_session.add_all([acct_a, acct_b])
+        await db_session.commit()
+
+    return conn_a, conn_b, acct_a, acct_b
+
+
+@pytest.mark.asyncio
+async def test_merge_enqueues_sync_for_survivor_connections(client, test_user, db_session):
+    """Move A (A-2): POST /identities/merge enqueues one sync per distinct connection
+    under the survivor identity, and returns HTTP 200 / MergeResponse even when kiq raises.
+    """
+    user, password = test_user
+    await _login(client, user.username, password)
+
+    conn_a, conn_b, acct_a, acct_b = await _build_two_connections_for_merge(db_session, user)
+    acct_a_id = str(acct_a.id)
+    acct_b_id = str(acct_b.id)
+    conn_a_id = str(conn_a.id)
+    conn_b_id = str(conn_b.id)
+
+    # ── sub-test 1: kiq succeeds — assert called once per distinct connection ──
+    mock_kiq = AsyncMock(return_value=None)
+    with patch("manifold.tasks.sync.sync_connection.kiq", mock_kiq):
+        response = await client.post(
+            "/api/v1/identities/merge",
+            json={"account_ids": [acct_a_id, acct_b_id]},
+        )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert "identity_id" in data
+    assert set(data["account_ids"]) == {acct_a_id, acct_b_id}
+
+    # kiq must be called once for each distinct connection under the survivor.
+    assert mock_kiq.call_count == 2
+    called_with = {call.args[0] for call in mock_kiq.call_args_list}
+    assert called_with == {conn_a_id, conn_b_id}
+
+    # ── sub-test 2: kiq raises — HTTP 200 still returned, no exception propagated ──
+    # Need a fresh pair of accounts (previous merge already joined them).
+    enc = EncryptionService()
+    dek = enc.decrypt_dek(user.encrypted_dek)
+    with enc.user_dek_context(dek):
+        conn_c = ProviderConnection(
+            user_id=str(user.id),
+            provider_type="json",
+            display_name="Merge conn C",
+            status="active",
+            auth_status="connected",
+            credentials_encrypted={},
+            config={},
+        )
+        conn_d = ProviderConnection(
+            user_id=str(user.id),
+            provider_type="json",
+            display_name="Merge conn D",
+            status="active",
+            auth_status="connected",
+            credentials_encrypted={},
+            config={},
+        )
+        db_session.add_all([conn_c, conn_d])
+        await db_session.flush()
+
+        acct_c = Account(
+            user_id=str(user.id),
+            provider_connection_id=str(conn_c.id),
+            provider_account_id="merge-prov-c",
+            account_type="current",
+            currency="GBP",
+            display_name="Merge account C",
+            is_active=True,
+            raw_payload={},
+        )
+        acct_d = Account(
+            user_id=str(user.id),
+            provider_connection_id=str(conn_d.id),
+            provider_account_id="merge-prov-d",
+            account_type="current",
+            currency="GBP",
+            display_name="Merge account D",
+            is_active=True,
+            raw_payload={},
+        )
+        db_session.add_all([acct_c, acct_d])
+        await db_session.commit()
+
+    failing_kiq = AsyncMock(side_effect=RuntimeError("Redis down"))
+    with patch("manifold.tasks.sync.sync_connection.kiq", failing_kiq):
+        response2 = await client.post(
+            "/api/v1/identities/merge",
+            json={"account_ids": [str(acct_c.id), str(acct_d.id)]},
+        )
+
+    # Must still succeed — enqueue failure must not affect the HTTP response.
+    assert response2.status_code == 200
+    assert "identity_id" in response2.json()

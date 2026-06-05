@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import structlog
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,8 +29,10 @@ from manifold.schemas.identities import (
     UnmergeRequest,
     UnmergeResponse,
 )
+from manifold.tasks.sync import sync_connection
 
 router = APIRouter()
+logger = structlog.get_logger(__name__)
 
 _merge_service = IdentityMergeService()
 _unmerge_service = IdentityUnmergeService()
@@ -113,6 +116,23 @@ async def merge_identities(
         return survivor_id
 
     survivor_id = await with_user_dek(session, owner_user_id, _do_merge)
+
+    # Post-commit: enqueue a sync for each distinct ProviderConnection under the
+    # survivor identity so Tier 1 dedup collapses duplicates immediately (Move A).
+    # Failure here must never affect the HTTP 200 response — log and swallow.
+    conn_result = await session.execute(
+        select(Account.provider_connection_id).where(Account.identity_id == parse_uuid(survivor_id))
+    )
+    connection_ids = {str(row[0]) for row in conn_result.all() if row[0] is not None}
+    for cid in connection_ids:
+        try:
+            await sync_connection.kiq(cid)
+            logger.info("merge_post_sync_enqueued", connection_id=cid, survivor_id=survivor_id)
+        except Exception:  # noqa: BLE001
+            logger.warning(
+                "merge_post_sync_enqueue_failed", connection_id=cid, survivor_id=survivor_id
+            )
+
     return MergeResponse(identity_id=survivor_id, account_ids=body.account_ids)
 
 
