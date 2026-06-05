@@ -17,7 +17,7 @@ Whether you are managing a single household account or coordinating finances for
 - **Financial Data Ingestion**: Seamlessly sync data from TrueLayer (Open Banking) or push data via the flexible JSON provider.
 - **Unified Views**: Centralized dashboard for accounts, transactions, balances, cards, direct debits, and standing orders.
 - **Cross-connection Account Identity**: The same real-world bank account seen across multiple provider connections is automatically grouped into a single identity. Identities are matched on normalised IBAN, sort-code/account-number, or ABA routing data. Manual merge and unmerge are also supported. See [`docs/account-identity.md`](docs/account-identity.md).
-- **Cross-connection Transaction Dedup**: Transactions that arrive via two different connections for the same identity are deduplicated to a single row using an identity-scoped HMAC fingerprint, eliminating double-counts without data loss. See [`docs/account-identity.md`](docs/account-identity.md).
+- **Cross-connection Transaction Dedup**: Transactions that arrive via two different connections for the same identity are deduplicated to a single row using an identity-scoped HMAC fingerprint, eliminating double-counts without data loss. See [`docs/transaction-dedup.md`](docs/transaction-dedup.md).
 - **Advanced Alarm Engine**: Define sophisticated alarm rules using an AND/OR/NOT condition tree. Monitor balances, sync health, and specific transaction patterns.
 - **Multi-channel Notifications**: Get alerted via Email, Webhook, Slack, or Telegram when alarms fire.
 - **Pluggable Email Transport**: The email subsystem supports multiple delivery backends — SMTP, Amazon SES, Brevo, Mailgun, Postmark, and Resend — selected per notification channel. Includes a suppression list and inbound webhook handling for bounces and complaints. See [`docs/email.md`](docs/email.md).
@@ -231,7 +231,7 @@ Manifold is for the power user who wants to automate the tedious parts of financ
 
 ## Community and Support
 
-- **Documentation**: You are reading it! Check the `docs/` folder for deep dives, including [`docs/account-identity.md`](docs/account-identity.md) (cross-connection identity and dedup), [`docs/email.md`](docs/email.md) (pluggable email transport), and [`docs/providers.md`](docs/providers.md).
+- **Documentation**: You are reading it! Check the `docs/` folder for deep dives, including [`docs/account-identity.md`](docs/account-identity.md) (cross-connection identity), [`docs/transaction-dedup.md`](docs/transaction-dedup.md) (transaction deduplication strategy), [`docs/email.md`](docs/email.md) (pluggable email transport), and [`docs/providers.md`](docs/providers.md).
 - **GitHub Issues**: Report bugs or request features on our [GitHub Issues](https://github.com/your-org/manifold/issues) page.
 - **Discussions**: Join our community on [GitHub Discussions](https://github.com/your-org/manifold/discussions) to share your custom alarm rules and provider integrations.
 
@@ -309,7 +309,7 @@ Manifold is actively developed. Future planned features include:
 
 ## Security Disclosures
 
-Security is our top priority. If you discover a vulnerability in Manifold, please do not open a public issue. Instead, send a detailed report to `security@manifold.example.com`. We aim to acknowledge all reports within 24 hours and provide a fix within 7 days.
+Security is top priority. If you discover a vulnerability in Manifold, please do not open a public issue. Instead, send a detailed report to `security@kantharos.net`. We aim to acknowledge all reports within 24 hours and provide a fix within 7 days.
 
 ## Development Environment Setup
 
@@ -328,7 +328,7 @@ Manifold is released under the MIT License. See `LICENSE.md` for details.
 
 ## Future of Manifold
 
-Our vision is to become the industry-standard open-source platform for financial observability. We believe that by providing a robust, self-hosted alternative to proprietary financial apps, we can empower users to take back control of their data.
+The vision is to become the industry-standard open-source platform for financial observability. We believe that by providing a robust, self-hosted alternative to proprietary financial apps, we can empower users to take back control of their data.
 
 Join us on this journey. Whether you are a developer, a designer, or just someone who cares about financial privacy, there is a place for you in the Manifold community.
 

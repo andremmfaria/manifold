@@ -158,7 +158,7 @@ The `DatabaseBackend` ABC allows Manifold to be dialect-agnostic:
 - **SQLite**: Perfect for single-user, low-resource environments. Uses `aiosqlite` for async I/O.
 - **PostgreSQL**: Recommended for multi-user or high-traffic setups. Uses `asyncpg`.
 - **MariaDB/MySQL**: Supported for users with existing infrastructure. Uses `asyncmy`.
-- **Migrations**: Alembic handles schema versioning across all supported dialects. The current head is `0007_email_subsystem`; earlier milestones are `0005_account_identity` (identity graph tables) and `0006_txn_dedup` (cross-connection dedup columns on `transactions`).
+- **Migrations**: Alembic handles schema versioning across all supported dialects. The current head is `0009_oauth_state_preconnection` (makes `oauth_states` the pre-consent record: nullable `connection_id`, plus `user_id` and `display_name`, so an OAuth `ProviderConnection` is only created after consent succeeds). Earlier milestones are `0005_account_identity` (identity graph tables), `0006_txn_dedup` (cross-connection dedup columns on `transactions`), `0007_email_subsystem`, and `0008_session_idle_timeout`.
 
 ## Auth and Session Model
 
@@ -224,6 +224,8 @@ When two `Account` rows belong to the same `AccountIdentity`, both connections w
 **Backward compatibility**: Accounts without an `identity_id` continue to use the legacy `MD5(connection_id:provider_transaction_id)` hash stored in `Transaction.dedup_hash`. The upsert conflict key switches to `dedup_hash` for these rows. Both columns are always written, so the `uq_transactions_dedup_hash` constraint is never violated during the transition period.
 
 **Duplicate flagging**: The `Transaction.is_cross_connection_duplicate` boolean is set by a post-backfill pass to mark legacy duplicate rows. All read-time queries filter `WHERE is_cross_connection_duplicate = FALSE` to avoid double-counting balances and spending summaries.
+
+For the complete deduplication strategy — including the full sync-time algorithm, all uniqueness constraints, the cross-provider gap, and the supported recovery path — see [`docs/transaction-dedup.md`](transaction-dedup.md).
 
 ### Email Transport Subsystem
 
