@@ -587,3 +587,464 @@ async def test_post_merge_resync_collapses_preexisting_duplicate_no_crash(
             select(Transaction).where(Transaction.identity_dedup_hash == tier1_hash_x)
         )
         assert len(result2.scalars().all()) == 1, "Row count must stay 1 after idempotent re-sync"
+
+
+# ── Move B helpers ────────────────────────────────────────────────────────────
+#
+# These tests exercise the transaction-overlap signal in suggest_merges (Move B).
+# Transactions are seeded directly (not via _sync_transactions) so we can
+# control exact field values without provider machinery.
+#
+# All encrypted fields (amount, transaction_date, description) are written and
+# read inside _enc.user_dek_context(_TEST_DEK), so the type processors
+# encrypt/decrypt correctly.
+#
+# Accounts are given identical display_name / account_type / currency so the
+# base (non-overlap) score is already 1.0 — the tests then assert whether
+# overlap reasons are present or absent, independent of the threshold.
+
+
+from manifold.domain.account_identity import (  # noqa: E402 — after helpers
+    MIN_OVERLAP_ELIGIBLE_TXN_COUNT,
+    OVERLAP_STRONG_THRESHOLD,
+    OVERLAP_WEAK_THRESHOLD,
+    _write_assertion,
+    suggest_merges,
+)
+
+
+def _txn_dedup_hash(connection_id: str, ptxn_id: str) -> str:
+    """Reproduce the legacy dedup_hash used by _sync_transactions."""
+    return hashlib.md5(
+        f"{connection_id}:{ptxn_id}".encode(), usedforsecurity=False
+    ).hexdigest()
+
+
+async def _seed_transaction(
+    session,
+    account: Account,
+    connection: ProviderConnection,
+    ptxn_id: str,
+    amount: Decimal | None = Decimal("10.00"),
+    transaction_date: str | None = "2024-01-01",
+    description: str | None = "TESCO SUPERSTORE",
+) -> Transaction:
+    """Seed a single Transaction row directly (no sync engine).
+
+    Must be called inside a DEK context so EncryptedDecimal / EncryptedText
+    type processors can encrypt the values on flush.
+    """
+    txn = Transaction(
+        id=_uuid(),
+        account_id=account.id,
+        provider_transaction_id=ptxn_id,
+        status="booked",
+        amount=amount,
+        currency="GBP",
+        transaction_type="debit",
+        description=description,
+        transaction_date=transaction_date,
+        dedup_hash=_txn_dedup_hash(str(connection.id), ptxn_id),
+    )
+    session.add(txn)
+    await session.flush()
+    return txn
+
+
+async def _seed_transactions_batch(
+    session,
+    account: Account,
+    connection: ProviderConnection,
+    txn_specs: list[tuple],  # each: (ptxn_id, amount, date, description)
+) -> list[Transaction]:
+    """Seed multiple transactions from a list of specs."""
+    result = []
+    for ptxn_id, amount, date, desc in txn_specs:
+        txn = await _seed_transaction(
+            session, account, connection, ptxn_id,
+            amount=amount, transaction_date=date, description=desc,
+        )
+        result.append(txn)
+    return result
+
+
+def _make_txn_specs(
+    prefix: str,
+    count: int,
+    shared_prefix: str = "SHARED",
+    shared_count: int = 0,
+    shared_date: str = "2024-01-",
+    shared_base: int = 1,
+) -> list[tuple]:
+    """Generate transaction specs for an account.
+
+    The first `shared_count` specs use amounts/dates/descriptions matching
+    any other account that uses the same shared_prefix + index.  The remaining
+    (count - shared_count) are unique to this account.
+    """
+    specs = []
+    for i in range(1, shared_count + 1):
+        day = str(shared_base + i - 1).zfill(2)
+        if int(day) > 28:
+            day = "28"
+        specs.append((
+            f"{prefix}-shared-{i:03d}",
+            Decimal(f"{10 + i}.00"),
+            f"2024-01-{day}",
+            f"{shared_prefix} MERCHANT {i:03d}",
+        ))
+    for i in range(1, count - shared_count + 1):
+        specs.append((
+            f"{prefix}-unique-{i:03d}",
+            Decimal(f"{100 + i}.00"),
+            f"2024-02-{str(i).zfill(2)}",
+            f"{prefix} UNIQUE MERCHANT {i:03d}",
+        ))
+    return specs
+
+
+# ── TC-B1: high overlap → high_txn_overlap in reasons ────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_overlap_high_ratio_triggers_high_signal(db_session: AsyncSession) -> None:
+    """TC-B1: 15 txns each, 12 matching tuples (ratio 12/15=0.8) → high_txn_overlap."""
+    with _enc.user_dek_context(_TEST_DEK):
+        user = await _make_user(db_session)
+        conn_a = await _make_connection(db_session, user)
+        conn_b = await _make_connection(db_session, user)
+        identity_a = await _make_identity(db_session, user)
+        identity_b = await _make_identity(db_session, user)
+        acct_a = await _make_account(db_session, user, conn_a, identity_a)
+        acct_b = await _make_account(db_session, user, conn_b, identity_b)
+
+        # 12 shared tuples + 3 unique each = 15 total per account.
+        shared_specs = [
+            (f"shared-{i:03d}", Decimal(f"{10 + i}.00"), f"2024-01-{str(i).zfill(2)}", f"TESCO STORE {i:03d}")  # noqa: E501
+            for i in range(1, 13)
+        ]
+        unique_a = [
+            (f"a-uniq-{i}", Decimal(f"{200 + i}.00"), f"2024-03-{str(i).zfill(2)}", f"AMZN {i}")
+            for i in range(1, 4)
+        ]
+        unique_b = [
+            (f"b-u{i}", Decimal(f"{300 + i}.00"), f"2024-03-{str(i + 10).zfill(2)}", f"EBAY {i}")
+            for i in range(1, 4)
+        ]
+
+        # Seed shared txns on both accounts (same amount/date/description → same eligible tuple).
+        for spec in shared_specs:
+            ptxn_a = f"a-{spec[0]}"
+            ptxn_b = f"b-{spec[0]}"
+            await _seed_transaction(db_session, acct_a, conn_a, ptxn_a, spec[1], spec[2], spec[3])
+            await _seed_transaction(db_session, acct_b, conn_b, ptxn_b, spec[1], spec[2], spec[3])
+
+        # Seed unique txns.
+        for ptxn_id, amount, date, desc in unique_a:
+            await _seed_transaction(db_session, acct_a, conn_a, ptxn_id, amount, date, desc)
+        for ptxn_id, amount, date, desc in unique_b:
+            await _seed_transaction(db_session, acct_b, conn_b, ptxn_id, amount, date, desc)
+
+        suggestions = await suggest_merges(db_session, str(user.id))
+
+    a_id = min(str(acct_a.id), str(acct_b.id))
+    b_id = max(str(acct_a.id), str(acct_b.id))
+    pair = next(
+        (s for s in suggestions if s["account_a_id"] == a_id and s["account_b_id"] == b_id),
+        None,
+    )
+
+    assert pair is not None, "High-overlap pair must appear in suggestions"
+    assert any("high_txn_overlap" in r for r in pair["reasons"]), (
+        f"Expected high_txn_overlap in reasons, got: {pair['reasons']}"
+    )
+    assert pair["score"] <= 1.0, "Score must be capped at 1.0"
+
+
+# ── TC-B2: low txn count → overlap signal suppressed ─────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_overlap_low_count_suppresses_signal(db_session: AsyncSession) -> None:
+    """TC-B2: 8 txns each (below MIN_OVERLAP_ELIGIBLE_TXN_COUNT=10) → no overlap reason."""
+    assert MIN_OVERLAP_ELIGIBLE_TXN_COUNT == 10, "Guard: constant must be 10 for this test"
+
+    with _enc.user_dek_context(_TEST_DEK):
+        user = await _make_user(db_session)
+        conn_a = await _make_connection(db_session, user)
+        conn_b = await _make_connection(db_session, user)
+        identity_a = await _make_identity(db_session, user)
+        identity_b = await _make_identity(db_session, user)
+        acct_a = await _make_account(db_session, user, conn_a, identity_a)
+        acct_b = await _make_account(db_session, user, conn_b, identity_b)
+
+        # 8 matching txns each — below the floor.
+        for i in range(1, 9):
+            await _seed_transaction(
+                db_session, acct_a, conn_a, f"a-low-{i:03d}",
+                Decimal(f"{10 + i}.00"), f"2024-01-{str(i).zfill(2)}", f"WAITROSE STORE {i:03d}",
+            )
+            await _seed_transaction(
+                db_session, acct_b, conn_b, f"b-low-{i:03d}",
+                Decimal(f"{10 + i}.00"), f"2024-01-{str(i).zfill(2)}", f"WAITROSE STORE {i:03d}",
+            )
+
+        suggestions = await suggest_merges(db_session, str(user.id))
+
+    a_id = min(str(acct_a.id), str(acct_b.id))
+    b_id = max(str(acct_a.id), str(acct_b.id))
+    pair = next(
+        (s for s in suggestions if s["account_a_id"] == a_id and s["account_b_id"] == b_id),
+        None,
+    )
+
+    # Pair may appear (base score from name/type/currency) but must have no overlap signal.
+    if pair is not None:
+        assert not any("overlap" in r for r in pair["reasons"]), (
+            f"Overlap signal must not fire below floor, got reasons: {pair['reasons']}"
+        )
+
+
+# ── TC-B3: low ratio → no signal ──────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_overlap_low_ratio_no_signal(db_session: AsyncSession) -> None:
+    """TC-B3: 15 txns each, 3 matching (ratio 0.2 < OVERLAP_WEAK_THRESHOLD) → no overlap."""
+    assert OVERLAP_WEAK_THRESHOLD == 0.4, "Guard: constant must be 0.4"
+
+    with _enc.user_dek_context(_TEST_DEK):
+        user = await _make_user(db_session)
+        conn_a = await _make_connection(db_session, user)
+        conn_b = await _make_connection(db_session, user)
+        identity_a = await _make_identity(db_session, user)
+        identity_b = await _make_identity(db_session, user)
+        acct_a = await _make_account(db_session, user, conn_a, identity_a)
+        acct_b = await _make_account(db_session, user, conn_b, identity_b)
+
+        # 3 shared + 12 unique each = 15 total; ratio = 3/15 = 0.2.
+        for i in range(1, 4):
+            await _seed_transaction(
+                db_session, acct_a, conn_a, f"a-shared-{i:03d}",
+                Decimal(f"{50 + i}.00"), f"2024-01-{str(i).zfill(2)}", f"SHARED COFFEE {i:03d}",
+            )
+            await _seed_transaction(
+                db_session, acct_b, conn_b, f"b-shared-{i:03d}",
+                Decimal(f"{50 + i}.00"), f"2024-01-{str(i).zfill(2)}", f"SHARED COFFEE {i:03d}",
+            )
+        for i in range(1, 13):
+            await _seed_transaction(
+                db_session, acct_a, conn_a, f"a-uniq-{i:03d}",
+                Decimal(f"{100 + i}.00"), f"2024-02-{str(i).zfill(2)}", f"ACCT A UNIQUE {i:03d}",
+            )
+            await _seed_transaction(
+                db_session, acct_b, conn_b, f"b-uniq-{i:03d}",
+                Decimal(f"{200 + i}.00"), f"2024-03-{str(i).zfill(2)}", f"ACCT B ONLY SHOP {i:03d}",
+            )
+
+        suggestions = await suggest_merges(db_session, str(user.id))
+
+    a_id = min(str(acct_a.id), str(acct_b.id))
+    b_id = max(str(acct_a.id), str(acct_b.id))
+    pair = next(
+        (s for s in suggestions if s["account_a_id"] == a_id and s["account_b_id"] == b_id),
+        None,
+    )
+
+    if pair is not None:
+        assert not any("overlap" in r for r in pair["reasons"]), (
+            f"Low-ratio overlap must produce no signal, got reasons: {pair['reasons']}"
+        )
+
+
+# ── TC-B4: moderate ratio → moderate_txn_overlap ─────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_overlap_moderate_ratio_triggers_moderate_signal(db_session: AsyncSession) -> None:
+    """TC-B4: 15 txns each, 8 matching tuples (ratio ~0.53) → moderate_txn_overlap."""
+    assert OVERLAP_WEAK_THRESHOLD == 0.4
+    assert OVERLAP_STRONG_THRESHOLD == 0.7
+
+    with _enc.user_dek_context(_TEST_DEK):
+        user = await _make_user(db_session)
+        conn_a = await _make_connection(db_session, user)
+        conn_b = await _make_connection(db_session, user)
+        identity_a = await _make_identity(db_session, user)
+        identity_b = await _make_identity(db_session, user)
+        acct_a = await _make_account(db_session, user, conn_a, identity_a)
+        acct_b = await _make_account(db_session, user, conn_b, identity_b)
+
+        # 8 shared + 7 unique each = 15 total; ratio = 8/15 ≈ 0.533.
+        for i in range(1, 9):
+            await _seed_transaction(
+                db_session, acct_a, conn_a, f"a-mod-shared-{i:03d}",
+                Decimal(f"{20 + i}.00"), f"2024-01-{str(i).zfill(2)}", f"MODERATE MERCHANT {i:03d}",
+            )
+            await _seed_transaction(
+                db_session, acct_b, conn_b, f"b-mod-shared-{i:03d}",
+                Decimal(f"{20 + i}.00"), f"2024-01-{str(i).zfill(2)}", f"MODERATE MERCHANT {i:03d}",
+            )
+        for i in range(1, 8):
+            await _seed_transaction(
+                db_session, acct_a, conn_a, f"a-mod-uniq-{i:03d}",
+                Decimal(f"{150 + i}.00"), f"2024-04-{str(i).zfill(2)}", f"A MOD UNIQUE {i:03d}",
+            )
+            await _seed_transaction(
+                db_session, acct_b, conn_b, f"b-mod-uniq-{i:03d}",
+                Decimal(f"{250 + i}.00"), f"2024-05-{str(i).zfill(2)}", f"B MOD UNIQUE {i:03d}",
+            )
+
+        suggestions = await suggest_merges(db_session, str(user.id))
+
+    a_id = min(str(acct_a.id), str(acct_b.id))
+    b_id = max(str(acct_a.id), str(acct_b.id))
+    pair = next(
+        (s for s in suggestions if s["account_a_id"] == a_id and s["account_b_id"] == b_id),
+        None,
+    )
+
+    assert pair is not None, "Pair must appear in suggestions (base score already 1.0)"
+    assert any("moderate_txn_overlap" in r for r in pair["reasons"]), (
+        f"Expected moderate_txn_overlap in reasons, got: {pair['reasons']}"
+    )
+    assert not any("high_txn_overlap" in r for r in pair["reasons"]), (
+        "Ratio ~0.53 must not trigger high_txn_overlap"
+    )
+    # Score contribution: OVERLAP_WEIGHT * 0.5 = 0.2
+    assert pair["score"] <= 1.0
+
+
+# ── TC-B5: same identity → pair absent ───────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_overlap_same_identity_pair_not_suggested(db_session: AsyncSession) -> None:
+    """TC-B5: two accounts under the same identity_id → pair skipped by existing guard."""
+    with _enc.user_dek_context(_TEST_DEK):
+        user = await _make_user(db_session)
+        conn_a = await _make_connection(db_session, user)
+        conn_b = await _make_connection(db_session, user)
+        identity = await _make_identity(db_session, user)
+        acct_a = await _make_account(db_session, user, conn_a, identity)
+        acct_b = await _make_account(db_session, user, conn_b, identity)
+
+        # 15 fully-matching transactions on each account.
+        for i in range(1, 16):
+            await _seed_transaction(
+                db_session, acct_a, conn_a, f"same-iid-a-{i:03d}",
+                Decimal(f"{5 + i}.00"), f"2024-01-{str(i).zfill(2)}", f"SAME IDENTITY SHOP {i:03d}",
+            )
+            await _seed_transaction(
+                db_session, acct_b, conn_b, f"same-iid-b-{i:03d}",
+                Decimal(f"{5 + i}.00"), f"2024-01-{str(i).zfill(2)}", f"SAME IDENTITY SHOP {i:03d}",
+            )
+
+        suggestions = await suggest_merges(db_session, str(user.id))
+
+    a_id = min(str(acct_a.id), str(acct_b.id))
+    b_id = max(str(acct_a.id), str(acct_b.id))
+    pair = next(
+        (s for s in suggestions if s["account_a_id"] == a_id and s["account_b_id"] == b_id),
+        None,
+    )
+    assert pair is None, "Pair sharing an identity must never appear in suggestions"
+
+
+# ── TC-B6: do_not_merge pair absent even with high overlap ────────────────────
+
+
+@pytest.mark.asyncio
+async def test_overlap_do_not_merge_suppresses_suggestion(db_session: AsyncSession) -> None:
+    """TC-B6: high overlap pair with a do_not_merge assertion → absent from results."""
+    with _enc.user_dek_context(_TEST_DEK):
+        user = await _make_user(db_session)
+        conn_a = await _make_connection(db_session, user)
+        conn_b = await _make_connection(db_session, user)
+        identity_a = await _make_identity(db_session, user)
+        identity_b = await _make_identity(db_session, user)
+        acct_a = await _make_account(db_session, user, conn_a, identity_a)
+        acct_b = await _make_account(db_session, user, conn_b, identity_b)
+
+        # 15 fully-matching transactions each → high overlap.
+        for i in range(1, 16):
+            await _seed_transaction(
+                db_session, acct_a, conn_a, f"dnm-a-{i:03d}",
+                Decimal(f"{30 + i}.00"), f"2024-01-{str(i).zfill(2)}", f"DNM MERCHANT {i:03d}",
+            )
+            await _seed_transaction(
+                db_session, acct_b, conn_b, f"dnm-b-{i:03d}",
+                Decimal(f"{30 + i}.00"), f"2024-01-{str(i).zfill(2)}", f"DNM MERCHANT {i:03d}",
+            )
+
+        # Write the do_not_merge assertion before calling suggest_merges.
+        await _write_assertion(
+            db_session, str(user.id), "do_not_merge", str(acct_a.id), str(acct_b.id)
+        )
+        await db_session.flush()
+
+        suggestions = await suggest_merges(db_session, str(user.id))
+
+    a_id = min(str(acct_a.id), str(acct_b.id))
+    b_id = max(str(acct_a.id), str(acct_b.id))
+    pair = next(
+        (s for s in suggestions if s["account_a_id"] == a_id and s["account_b_id"] == b_id),
+        None,
+    )
+    assert pair is None, "do_not_merge pair must never appear even with high overlap"
+
+
+# ── TC-B7: null tuple fields not counted as eligible ─────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_overlap_null_fields_not_eligible(db_session: AsyncSession) -> None:
+    """TC-B7: 15 txns each but 10 have NULL amount or date → only 5 eligible → below floor."""
+    assert MIN_OVERLAP_ELIGIBLE_TXN_COUNT == 10
+
+    with _enc.user_dek_context(_TEST_DEK):
+        user = await _make_user(db_session)
+        conn_a = await _make_connection(db_session, user)
+        conn_b = await _make_connection(db_session, user)
+        identity_a = await _make_identity(db_session, user)
+        identity_b = await _make_identity(db_session, user)
+        acct_a = await _make_account(db_session, user, conn_a, identity_a)
+        acct_b = await _make_account(db_session, user, conn_b, identity_b)
+
+        # 5 eligible (all fields present) + 10 ineligible (amount=None) = 15 each.
+        for i in range(1, 6):
+            await _seed_transaction(
+                db_session, acct_a, conn_a, f"null-a-eligible-{i:03d}",
+                Decimal(f"{40 + i}.00"), f"2024-01-{str(i).zfill(2)}", f"ELIGIBLE SHOP {i:03d}",
+            )
+            await _seed_transaction(
+                db_session, acct_b, conn_b, f"null-b-eligible-{i:03d}",
+                Decimal(f"{40 + i}.00"), f"2024-01-{str(i).zfill(2)}", f"ELIGIBLE SHOP {i:03d}",
+            )
+        for i in range(1, 11):
+            # amount=None → ineligible tuple (not counted in eligible set).
+            await _seed_transaction(
+                db_session, acct_a, conn_a, f"null-a-inelig-{i:03d}",
+                None, f"2024-02-{str(i).zfill(2)}", f"INELIGIBLE NULL AMT {i:03d}",
+            )
+            await _seed_transaction(
+                db_session, acct_b, conn_b, f"null-b-inelig-{i:03d}",
+                None, f"2024-02-{str(i).zfill(2)}", f"INELIGIBLE NULL AMT {i:03d}",
+            )
+
+        suggestions = await suggest_merges(db_session, str(user.id))
+
+    a_id = min(str(acct_a.id), str(acct_b.id))
+    b_id = max(str(acct_a.id), str(acct_b.id))
+    pair = next(
+        (s for s in suggestions if s["account_a_id"] == a_id and s["account_b_id"] == b_id),
+        None,
+    )
+
+    # Only 5 eligible per account < MIN_OVERLAP_ELIGIBLE_TXN_COUNT=10.
+    # Pair may or may not appear (base score still 1.0), but must have no overlap signal.
+    if pair is not None:
+        assert not any("overlap" in r for r in pair["reasons"]), (
+            f"NULL-field rows must not count as eligible; no overlap signal expected. "
+            f"Got reasons: {pair['reasons']}"
+        )
