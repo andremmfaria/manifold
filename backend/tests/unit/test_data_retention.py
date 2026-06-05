@@ -11,6 +11,7 @@ from manifold.models.account import Account
 from manifold.models.alarm import AlarmDefinition, AlarmEvaluationResult
 from manifold.models.event import Event
 from manifold.models.notification_delivery import NotificationDelivery
+from manifold.models.oauth_state import OAuthState
 from manifold.models.provider_connection import ProviderConnection
 from manifold.models.sync_run import SyncRun
 from manifold.security.encryption import EncryptionService
@@ -211,6 +212,7 @@ async def test_run_data_retention_jobs_deletes_only_expired_rows(
         "notification_deliveries": 1,
         "alarm_evaluation_results": 1,
         "predicted_events": 1,
+        "abandoned_oauth_states": 0,
     }
 
     sync_runs = (
@@ -248,3 +250,92 @@ async def test_run_data_retention_jobs_deletes_only_expired_rows(
         ("observed", "old-observed"),
         ("predicted", "fresh-predicted"),
     ]
+
+
+@pytest.mark.asyncio
+async def test_run_data_retention_jobs_purges_abandoned_oauth_states(
+    db_engine,
+    db_session: AsyncSession,
+    test_user,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Expired first-connect OAuthStates (connection_id IS NULL) are abandoned attempts and
+    get purged. Live first-connect states, re-auth states (connection_id set), and actual
+    connections are left untouched."""
+    from manifold import database
+    from manifold.tasks import maintenance
+
+    user, _ = test_user
+    enc = EncryptionService()
+    dek = enc.decrypt_dek(user.encrypted_dek)
+    now = datetime.now(UTC)
+
+    with enc.user_dek_context(dek):
+        # A real active connection (must survive).
+        active_conn = ProviderConnection(
+            user_id=str(user.id),
+            provider_type="truelayer",
+            display_name="Active",
+            status="active",
+            auth_status="connected",
+        )
+        db_session.add(active_conn)
+        await db_session.flush()
+
+        db_session.add_all(
+            [
+                # Expired first-connect state — should be purged.
+                OAuthState(
+                    state="expired-first-connect",
+                    provider_type="truelayer",
+                    connection_id=None,
+                    user_id=str(user.id),
+                    expires_at=now - timedelta(minutes=1),
+                ),
+                # Live first-connect state — must NOT be purged.
+                OAuthState(
+                    state="live-first-connect",
+                    provider_type="truelayer",
+                    connection_id=None,
+                    user_id=str(user.id),
+                    expires_at=now + timedelta(minutes=5),
+                ),
+                # Re-auth state (connection_id set) — must NOT be purged regardless of expiry.
+                OAuthState(
+                    state="reauth-state",
+                    provider_type="truelayer",
+                    connection_id=str(active_conn.id),
+                    user_id=str(user.id),
+                    expires_at=now - timedelta(minutes=1),
+                ),
+            ]
+        )
+        await db_session.commit()
+
+    active_conn_id = str(active_conn.id)
+
+    session_factory = async_sessionmaker(db_engine, expire_on_commit=False)
+
+    @asynccontextmanager
+    async def override_db_session():
+        async with session_factory() as session:
+            yield session
+
+    monkeypatch.setattr(database, "db_session", override_db_session)
+    monkeypatch.setattr(maintenance.settings, "sync_run_retention_days", 0)
+    monkeypatch.setattr(maintenance.settings, "notification_delivery_retention_days", 0)
+    monkeypatch.setattr(maintenance.settings, "alarm_evaluation_retention_days", 0)
+    monkeypatch.setattr(maintenance.settings, "event_retention_days", 0)
+
+    results = await maintenance.run_data_retention_jobs()
+    assert results["abandoned_oauth_states"] == 1
+
+    # Active connection untouched.
+    remaining_conns = (await db_session.execute(select(ProviderConnection.id))).scalars().all()
+    assert active_conn_id in {str(i) for i in remaining_conns}
+
+    # Remaining states: live first-connect + re-auth state (2 of 3).
+    remaining_states = (
+        (await db_session.execute(select(OAuthState.__table__.c.state))).scalars().all()
+    )
+    assert set(remaining_states) == {"live-first-connect", "reauth-state"}

@@ -25,6 +25,7 @@ from manifold.schemas.connections import (
     ConnectionResponse,
     ConnectionSyncResponse,
     ConnectionUpdateRequest,
+    OAuthStartRequest,
 )
 from manifold.schemas.sync_runs import SyncRunResponse
 from manifold.tasks.sync import sync_connection
@@ -75,11 +76,16 @@ async def list_connections(
     current_user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> list[ConnectionResponse]:
     scope = await get_accessible_scope(current_user, session)
+    # A ProviderConnection now only exists once consent has succeeded (OAuth rows are created
+    # in the callback, not before), so there are no "inactive + pending OAuthState" orphans to
+    # hide here. List every connection in scope.
     result = await session.execute(
         select(
             ProviderConnection.__table__.c.id,
             ProviderConnection.__table__.c.user_id,
-        ).where(ProviderConnection.__table__.c.user_id.in_(scope_to_uuids(scope)))
+        ).where(
+            ProviderConnection.__table__.c.user_id.in_(scope_to_uuids(scope)),
+        )
     )
     items = []
     for connection_id, owner_user_id in result.all():
@@ -107,7 +113,12 @@ async def create_connection(
     session: AsyncSession = Depends(get_session),
 ) -> ConnectionResponse:
     register_all()
-    _ = registry.get(payload.provider_type)
+    provider = registry.get(payload.provider_type)
+    if provider.auth_kind == "oauth":
+        raise HTTPException(
+            status_code=400,
+            detail={"error": "use_oauth_start", "message": "Use POST /connections/oauth/start"},
+        )
 
     async def _create() -> dict:
         connection = ProviderConnection(
@@ -125,6 +136,52 @@ async def create_connection(
         return _serialize_connection(connection)
 
     return await with_user_dek(session, current_user.id, _create)
+
+
+@router.post(
+    "/oauth/start",
+    operation_id="oauthStart",
+    response_model=ConnectionAuthUrlResponse,
+    status_code=200,
+)
+async def oauth_start(
+    payload: OAuthStartRequest,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ConnectionAuthUrlResponse:
+    register_all()
+    provider = registry.get(payload.provider_type)
+    if provider.auth_kind != "oauth":
+        raise HTTPException(
+            status_code=400,
+            detail={"error": "not_oauth_provider"},
+        )
+
+    async def _start() -> ConnectionAuthUrlResponse:
+        state = secrets.token_urlsafe(24)
+        session.add(
+            OAuthState(
+                state=state,
+                provider_type=payload.provider_type,
+                connection_id=None,
+                user_id=current_user.id,
+                display_name=payload.display_name,
+                expires_at=datetime.now(UTC) + timedelta(minutes=10),
+            )
+        )
+        await session.flush()
+        context = ProviderConnectionContext(
+            id="",
+            user_id=str(current_user.id),
+            provider_type=payload.provider_type,
+            credentials={},
+            config={"oauth_state": state},
+        )
+        auth_url = await provider.get_auth_url(context)
+        await session.commit()
+        return {"auth_url": auth_url}
+
+    return await with_user_dek(session, current_user.id, _start)
 
 
 @router.get("/{connection_id}", operation_id="getConnection", response_model=ConnectionResponse)
@@ -219,6 +276,8 @@ async def get_connection_auth_url(
                 state=state,
                 provider_type=connection.provider_type,
                 connection_id=connection.id,
+                user_id=connection.user_id,
+                display_name=connection.display_name,
                 expires_at=datetime.now(UTC) + timedelta(minutes=10),
             )
         )

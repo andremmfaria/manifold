@@ -43,6 +43,11 @@ class ConnectionResponse(SchemaModel):
     updated_at: datetime
 
 
+class OAuthStartRequest(SchemaModel):
+    provider_type: str
+    display_name: str | None = None
+
+
 class ConnectionAuthUrlResponse(SchemaModel):
     auth_url: str
 

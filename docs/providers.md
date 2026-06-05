@@ -90,10 +90,25 @@ Two distinct credential levels coexist:
 
 ### OAuth2 Flow
 
-1. **Authorization**: User is redirected to TrueLayer to select their bank. The URL is built by `OAuth2CodeFlowAuth.get_auth_url()` using the app-level `client_id`.
-2. **Callback**: TrueLayer redirects back to Manifold with an auth code.
-3. **Exchange**: Manifold calls `exchange_code()`, which POSTs to TrueLayer's token endpoint using `client_id` and `client_secret`, and returns the token payload.
-4. **Persistence**: The token dict (including a computed `expires_at` ISO timestamp) is stored in `ProviderConnection.credentials_encrypted`.
+Persistence is **consent-gated**: a `ProviderConnection` row is only created once OAuth consent has succeeded. The row never exists in an `inactive`, credential-less "orphan" state. The pre-consent record lives in `OAuthState` instead, and `OAuthState.connection_id` discriminates the two flows:
+
+| `OAuthState.connection_id` | Flow | Callback action |
+|---|---|---|
+| `NULL` | **First-time connect** — no connection row yet | **Creates** a new `ProviderConnection` (active + credentials) |
+| set | **Re-authorization** — an existing connection re-consenting in place | **Updates** that connection; never spawns a duplicate |
+
+**First-time connect:**
+
+1. **Start**: The frontend calls `POST /connections/oauth/start` (authenticated) with `provider_type` and an optional `display_name`. The endpoint validates the provider (rejecting non-OAuth providers with `400`), mints an `OAuthState` (`user_id`, `provider_type`, `display_name`, single-use `state` token, 10-minute expiry, `connection_id = NULL`), and returns the authorize URL built by `OAuth2CodeFlowAuth.get_auth_url()`. **No `ProviderConnection` is created here.**
+2. **Authorization**: User is redirected to TrueLayer to select their bank.
+3. **Callback**: TrueLayer redirects back to `GET /providers/{type}/callback` with an auth code and the `state` token. The callback looks up the `OAuthState` by `state` (rejecting missing/expired tokens with `400 invalid_state`), derives the owner from the trusted `OAuthState.user_id` (never from the request), and calls `exchange_code()`.
+4. **Persistence**: Because `connection_id` is `NULL`, the callback **creates** the `ProviderConnection` (`status = "active"`, `auth_status = "connected"`, token dict in `credentials_encrypted`, `consent_expires_at` from the token's `expires_at`), deletes the `OAuthState`, and commits.
+
+**Re-authorization** (`GET /connections/{id}/auth-url`): mints an `OAuthState` with `connection_id` set to the existing connection. The callback takes the update branch — refreshing credentials on the same row — so a re-consent never produces a duplicate connection.
+
+**Abandoned attempts**: a first-connect that never completes leaves only an `OAuthState` row (`connection_id = NULL`), no connection. The maintenance sweeper (`tasks/maintenance.py`) garbage-collects these once expired. Because no orphan connection is ever created, the connections-list endpoint lists every connection in scope with no filtering.
+
+> **Credential / file providers** (`auth_kind != "oauth"`) have their credentials up front, so they keep using `POST /connections` for immediate persistence. That route rejects OAuth providers with `400`.
 
 ### Token refresh
 
@@ -269,6 +284,19 @@ For the full design of account identities, merge/unmerge semantics, and manual a
 | `auth_status` | `Text` | `connected` / `refresh_failed` / `consent_expired` |
 
 Both `credentials_encrypted` and `config` are encrypted at rest with the user's Data Encryption Key (DEK) via the `EncryptedJSON` column type. The sync engine decrypts them before constructing `ProviderConnectionContext`.
+
+For OAuth providers, `status = "inactive"` no longer occurs as a persisted "orphan" state — the row is only created once consent succeeds (see [OAuth2 Flow](#oauth2-flow)). `inactive` remains valid for credential/file connections during their initial setup.
+
+### OAuthState Model
+
+`OAuthState` (`manifold.models.oauth_state`) is the pre-consent record for an OAuth flow. It holds the single-use `state` token (`secrets.token_urlsafe(24)`), a 10-minute `expires_at`, the `user_id` (owner, trusted by the unauthenticated callback), an encrypted `display_name`, and a **nullable** `connection_id`:
+
+| `connection_id` | Meaning |
+|---|---|
+| `NULL` | First-time connect — the callback will create the `ProviderConnection`. |
+| set | Re-authorization of an existing connection — the callback updates it in place. |
+
+The row is deleted by the callback on success, or garbage-collected by the maintenance sweeper once expired (abandoned attempts).
 
 ## Operational Considerations for Providers
 

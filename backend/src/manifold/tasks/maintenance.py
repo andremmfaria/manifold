@@ -25,12 +25,13 @@ async def run_data_retention_jobs() -> dict[str, int]:
     Returns dict of {table_name: rows_deleted}."""
     from datetime import UTC, datetime, timedelta
 
-    from sqlalchemy import delete
+    from sqlalchemy import delete, select
 
     from manifold.database import db_session
     from manifold.models.alarm import AlarmEvaluationResult
     from manifold.models.event import Event
     from manifold.models.notification_delivery import NotificationDelivery
+    from manifold.models.oauth_state import OAuthState
     from manifold.models.sync_run import SyncRun
 
     results: dict[str, int] = {}
@@ -74,5 +75,22 @@ async def run_data_retention_jobs() -> dict[str, int]:
             )
             results["predicted_events"] = result.rowcount or 0
             await session.commit()
+
+        # Abandoned first-connect OAuth states: connection_id IS NULL means the user
+        # started an OAuth flow via POST /connections/oauth/start but never completed
+        # consent. Under the new invariant no connection row is created until callback
+        # succeeds, so only the OAuthState row needs to be purged. Re-auth states
+        # (connection_id IS NOT NULL) are left alone — they point at real connections.
+        abandoned_result = await session.execute(
+            select(OAuthState.id).where(
+                OAuthState.connection_id.is_(None),
+                OAuthState.expires_at < now,
+            )
+        )
+        abandoned_state_ids = list(abandoned_result.scalars().unique().all())
+        if abandoned_state_ids:
+            await session.execute(delete(OAuthState).where(OAuthState.id.in_(abandoned_state_ids)))
+            await session.commit()
+        results["abandoned_oauth_states"] = len(abandoned_state_ids)
 
     return results

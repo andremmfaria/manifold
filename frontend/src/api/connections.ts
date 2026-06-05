@@ -55,6 +55,13 @@ export const connectionsApi = {
     const response = await client.post<Connection>('/api/v1/connections', payload)
     return response.data
   },
+  async oauthStart(payload: { provider_type: string; display_name?: string | null }) {
+    const response = await client.post<{ auth_url: string }>(
+      '/api/v1/connections/oauth/start',
+      payload,
+    )
+    return response.data
+  },
   async getAuthUrl(connectionId: string) {
     const response = await client.get<{ auth_url: string }>(
       `/api/v1/connections/${connectionId}/auth-url`,

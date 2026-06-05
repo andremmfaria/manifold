@@ -36,7 +36,11 @@ export function useRemoveConnection() {
   return useMutation({
     mutationFn: (connectionId: string) => connectionsApi.remove(connectionId),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['connections'] })
+      // Removing a provider cascades on the backend (accounts, cards, transactions,
+      // balances, direct debits, standing orders, identities, dashboard totals…),
+      // so invalidate every cached query rather than just connections — any other
+      // query key may now hold rows that no longer exist.
+      await queryClient.invalidateQueries()
     },
   })
 }

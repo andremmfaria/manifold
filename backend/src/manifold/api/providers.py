@@ -56,41 +56,90 @@ async def provider_callback(
 ) -> ProviderCallbackResponse:
     register_all()
     provider = registry.get(provider_type)
-    result = await session.execute(select(OAuthState).where(OAuthState.state == state))
-    oauth_state = result.scalar_one_or_none()
-    if oauth_state is None or oauth_state.expires_at <= datetime.now(UTC):
+
+    # Load only unencrypted columns first — display_name is EncryptedText and can only
+    # be read inside a DEK context (established below via with_user_dek).
+    state_result = await session.execute(
+        select(
+            OAuthState.__table__.c.id,
+            OAuthState.__table__.c.state,
+            OAuthState.__table__.c.provider_type,
+            OAuthState.__table__.c.connection_id,
+            OAuthState.__table__.c.user_id,
+            OAuthState.__table__.c.expires_at,
+        ).where(OAuthState.__table__.c.state == state)
+    )
+    state_row = state_result.one_or_none()
+    if state_row is None:
+        raise HTTPException(status_code=400, detail={"error": "invalid_state"})
+    # SQLite core queries return naive datetimes; normalise to UTC-aware for comparison.
+    expires_at = state_row.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=UTC)
+    if expires_at <= datetime.now(UTC):
         raise HTTPException(status_code=400, detail={"error": "invalid_state"})
 
-    owner_result = await session.execute(
-        select(ProviderConnection.__table__.c.user_id).where(
-            ProviderConnection.__table__.c.id == parse_uuid(oauth_state.connection_id)
-        )
-    )
-    owner_user_id = owner_result.scalar_one_or_none()
-    if owner_user_id is None:
-        raise HTTPException(status_code=404, detail={"error": "not_found"})
+    # Owner is read from oauth_state.user_id — set at authenticated oauth/start (or auth-url)
+    # time. Never trust anything from the redirect beyond code/state.
+    owner_user_id = state_row.user_id
 
     async def _callback() -> ProviderCallbackResponse:
-        connection = await session.get(ProviderConnection, parse_uuid(oauth_state.connection_id))
-        if connection is None:
-            raise HTTPException(status_code=404, detail={"error": "not_found"})
-        context = ProviderConnectionContext(
-            id=str(connection.id),
-            user_id=str(connection.user_id),
-            provider_type=connection.provider_type,
-            credentials=dict(connection.credentials_encrypted or {}),
-            config=dict(connection.config or {}),
-        )
-        token_payload = await provider.exchange_code(context, code, state)
-        connection.credentials_encrypted = token_payload
-        if token_payload.get("expires_at"):
-            connection.consent_expires_at = datetime.fromisoformat(
-                str(token_payload["expires_at"]).replace("Z", "+00:00")
+        # Re-fetch the full OAuthState inside DEK context so display_name can be decrypted.
+        oauth_state = await session.get(OAuthState, state_row.id)
+        if oauth_state is None:
+            raise HTTPException(status_code=400, detail={"error": "invalid_state"})
+
+        if state_row.connection_id is None:
+            # Branch A — first connect: CREATE a new ProviderConnection.
+            context = ProviderConnectionContext(
+                id="",
+                user_id=str(owner_user_id),
+                provider_type=state_row.provider_type,
+                credentials={},
+                config={"oauth_state": state_row.state},
             )
-        connection.status = "active"
-        connection.auth_status = "connected"
+            token_payload = await provider.exchange_code(context, code, state)
+            connection = ProviderConnection(
+                user_id=owner_user_id,
+                provider_type=state_row.provider_type,
+                display_name=oauth_state.display_name,
+                status="active",
+                auth_status="connected",
+                credentials_encrypted=token_payload,
+                # Intentionally store empty config — the oauth_state token is deleted
+                # after callback so stashing it in config would be stale.
+                config={},
+            )
+            if token_payload.get("expires_at"):
+                connection.consent_expires_at = datetime.fromisoformat(
+                    str(token_payload["expires_at"]).replace("Z", "+00:00")
+                )
+            session.add(connection)
+        else:
+            # Branch B — re-auth: UPDATE the existing ProviderConnection.
+            _existing = await session.get(ProviderConnection, parse_uuid(state_row.connection_id))
+            if _existing is None:
+                raise HTTPException(status_code=404, detail={"error": "not_found"})
+            connection = _existing
+            context = ProviderConnectionContext(
+                id=str(connection.id),
+                user_id=str(connection.user_id),
+                provider_type=connection.provider_type,
+                credentials=dict(connection.credentials_encrypted or {}),
+                config=dict(connection.config or {}),
+            )
+            token_payload = await provider.exchange_code(context, code, state)
+            connection.credentials_encrypted = token_payload
+            if token_payload.get("expires_at"):
+                connection.consent_expires_at = datetime.fromisoformat(
+                    str(token_payload["expires_at"]).replace("Z", "+00:00")
+                )
+            connection.status = "active"
+            connection.auth_status = "connected"
+
         await session.delete(oauth_state)
         await session.commit()
+        await session.refresh(connection)
         return {
             "status": "connected",
             "redirect": "/connections/" + str(connection.id) + "?" + urlencode({"connected": "1"}),

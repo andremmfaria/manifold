@@ -1,9 +1,11 @@
 from __future__ import annotations
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from manifold.models.account import Account
+from manifold.models.account_identity import AccountIdentity
+from manifold.models.account_identity_assertion import AccountIdentityAssertion
 from manifold.models.alarm import AlarmAccountAssignment
 from manifold.models.balance import Balance
 from manifold.models.card import Card
@@ -37,6 +39,8 @@ async def delete_connection_cascade(
     7. RecurrenceProfile       (FK → accounts.id)
     8. Event                   (nullable FK → accounts.id)
     9. SyncRun by account_id   (nullable FK → accounts.id)
+    9b. AccountIdentityAssertion (NOT NULL FK → accounts.id ×2)
+    9c. AccountIdentity.master_account_id nulled (nullable FK → accounts.id)
     10. Card                   (FK → provider_connections.id, nullable FK → accounts.id)
     11. Account                (FK → provider_connections.id)
     --- connection-level rows ---
@@ -93,6 +97,25 @@ async def delete_connection_cascade(
 
         # 9. SyncRun rows scoped to individual accounts.
         await session.execute(delete(SyncRun).where(SyncRun.account_id.in_(account_ids)))
+
+        # 9b. AccountIdentityAssertion — NOT NULL FKs to accounts.id on both sides.
+        #     Pair-level user assertions; drop any referencing a removed account.
+        await session.execute(
+            delete(AccountIdentityAssertion).where(
+                AccountIdentityAssertion.account_a_id.in_(account_ids)
+                | AccountIdentityAssertion.account_b_id.in_(account_ids)
+            )
+        )
+
+        # 9c. AccountIdentity.master_account_id — nullable FK to accounts.id.
+        #     Identities are user-level nodes spanning connections, so they are NOT
+        #     owned by this connection; only clear the master pointer to the removed
+        #     account so the row survives for accounts from other connections.
+        await session.execute(
+            update(AccountIdentity)
+            .where(AccountIdentity.master_account_id.in_(account_ids))
+            .values(master_account_id=None)
+        )
 
     # 2b. Balance by card_id for cards with no account_id (connection-level cards).
     # Cards without an account_id won't have been covered by the account_ids pass above.

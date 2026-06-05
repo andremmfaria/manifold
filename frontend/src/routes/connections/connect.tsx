@@ -127,15 +127,14 @@ function ConnectPage() {
       return
     }
 
-    // OAuth flow: create then get auth url
+    // OAuth flow: single call, no connection row beforehand
     setIsLoading(true)
     setError(null)
     try {
-      const connection = await connectionsApi.create({
+      const { auth_url } = await connectionsApi.oauthStart({
         provider_type: provider.provider_type,
         display_name: provider.display_name,
       })
-      const { auth_url } = await connectionsApi.getAuthUrl(connection.id)
       window.location.href = auth_url
     } catch (err: unknown) {
       const e = err as { response?: { data?: { detail?: string } } }
