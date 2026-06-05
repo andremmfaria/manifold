@@ -51,14 +51,9 @@ function DashboardSection() {
         <SyncStatusWidget lastSyncAt={data.last_sync_at} />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3 items-start">
-        <div className="lg:col-span-2">
-          <RecentTransactionsFeed events={data.recent_events} />
-        </div>
-        <div>
-          <UpcomingDebitsWidget debits={data.upcoming_debits} />
-        </div>
-      </div>
+      <RecentTransactionsFeed events={data.recent_events} />
+
+      <UpcomingDebitsWidget debits={data.upcoming_debits} />
     </div>
   )
 }
