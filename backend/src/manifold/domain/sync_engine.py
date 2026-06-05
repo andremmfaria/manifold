@@ -409,6 +409,36 @@ class SyncEngine:
                             # existing_row was not None so inserted was not incremented above.
                             continue
 
+                    # Post-merge collapse: the incoming legacy dedup_hash may already be
+                    # owned by a *different* row (the stale copy for this connection that
+                    # was stored when the account had a separate identity).  Before writing
+                    # legacy_dedup_hash onto the survivor, check for that stale row and
+                    # delete it — it is a true duplicate under the now-unified identity.
+                    # Without this step, flushing would raise UNIQUE violation on
+                    # uq_transactions_dedup_hash (the stale row still holds that hash).
+                    # Idempotent: if the stale row was already removed by a previous
+                    # re-sync, the query returns no rows and is a no-op.
+                    if existing_row.dedup_hash != legacy_dedup_hash:
+                        stale_result = await session.execute(
+                            select(Transaction).where(
+                                Transaction.dedup_hash == legacy_dedup_hash,
+                                Transaction.id != existing_row.id,
+                            )
+                        )
+                        stale_row = stale_result.scalar_one_or_none()
+                        if stale_row is not None:
+                            logger.info(
+                                "tier1_collapse_stale_duplicate",
+                                extra={
+                                    "stale_row_id": str(stale_row.id),
+                                    "survivor_row_id": str(existing_row.id),
+                                    "identity_id": identity_id,
+                                    "legacy_dedup_hash": legacy_dedup_hash,
+                                },
+                            )
+                            await session.delete(stale_row)
+                            await session.flush()
+
                     # Backfill identity hashes and refresh mutable fields on the existing row.
                     existing_row.identity_dedup_hash = tier1_hash
                     existing_row.dedup_hash = legacy_dedup_hash

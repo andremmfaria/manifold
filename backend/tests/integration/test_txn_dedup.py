@@ -12,10 +12,12 @@ covering:
   TC6: New columns present and nullable by default.
   TC7: Re-sync after identity assigned — no UNIQUE violation, row count stays 1,
        identity_dedup_hash backfilled.
+  TC8: Post-merge re-sync collapses pre-existing duplicate without UNIQUE crash.
 """
 
 from __future__ import annotations
 
+import hashlib
 from decimal import Decimal
 from unittest.mock import MagicMock
 from uuid import uuid4
@@ -456,3 +458,132 @@ async def test_resync_after_identity_assigned_backfills_hash_no_duplicate(
         assert rows[0].identity_dedup_hash == expected_hash, (
             "identity_dedup_hash must be backfilled on the existing row after re-sync"
         )
+
+
+# ── TC8: Post-merge re-sync collapses pre-existing duplicate — no crash ───────
+
+
+@pytest.mark.asyncio
+async def test_post_merge_resync_collapses_preexisting_duplicate_no_crash(
+    db_session: AsyncSession,
+) -> None:
+    """TC8: Regression — UNIQUE violation on uq_transactions_dedup_hash when re-syncing
+    connection B after merging identity Y into identity X, when both connections had
+    already synced the same physical transaction under their separate identities.
+
+    Repro:
+      1. Two connections (A, B) to the same physical account, each synced under
+         separate identities X and Y while unmerged:
+           row1: dedup_hash=MD5(connA:T), identity_dedup_hash=HMAC(X:T), account=acctA
+           row2: dedup_hash=MD5(connB:T), identity_dedup_hash=HMAC(Y:T), account=acctB
+      2. User merges Y into X: acctB.identity_id → X.
+      3. Re-sync connection B: Tier 1 path computes HMAC(X:T), finds row1 (survivor),
+         and attempts to write dedup_hash=MD5(connB:T) onto row1 — but row2 already
+         holds MD5(connB:T) → flush → UNIQUE violation on uq_transactions_dedup_hash.
+
+    Expected post-fix behaviour:
+      - No exception raised.
+      - The stale row2 is deleted (collapsed to survivor row1).
+      - Exactly ONE Transaction row survives for transaction T under identity X.
+      - The surviving row has identity_dedup_hash == HMAC(X:T).
+      - Second re-sync is a no-op (idempotent).
+    """
+    with _enc.user_dek_context(_TEST_DEK):
+        user = await _make_user(db_session)
+        conn_a = await _make_connection(db_session, user)
+        conn_b = await _make_connection(db_session, user)
+
+        # Two separate identities — the pre-merge state.
+        identity_x = await _make_identity(db_session, user)
+        identity_y = await _make_identity(db_session, user)
+        account_a = await _make_account(db_session, user, conn_a, identity_x)
+        account_b = await _make_account(db_session, user, conn_b, identity_y)
+
+        shared_txn_id = "TXN-POSTMERGE-CRASH-001"
+
+        # Compute the hashes exactly as _sync_transactions would have produced them
+        # during the original syncs under separate identities.
+        legacy_hash_a = hashlib.md5(
+            f"{conn_a.id}:{shared_txn_id}".encode(), usedforsecurity=False
+        ).hexdigest()
+        legacy_hash_b = hashlib.md5(
+            f"{conn_b.id}:{shared_txn_id}".encode(), usedforsecurity=False
+        ).hexdigest()
+        tier1_hash_x = compute_tier1_hash(str(identity_x.id), shared_txn_id, secret_key=SECRET_KEY)
+        tier1_hash_y = compute_tier1_hash(str(identity_y.id), shared_txn_id, secret_key=SECRET_KEY)
+
+        # Seed row1 — as produced by syncing connA under identity X.
+        row1 = Transaction(
+            id=_uuid(),
+            account_id=account_a.id,
+            provider_transaction_id=shared_txn_id,
+            status="booked",
+            amount=Decimal("25.00"),
+            currency="GBP",
+            transaction_type="debit",
+            description="DUPLICATE MERCHANT",
+            transaction_date="2024-03-01",
+            dedup_hash=legacy_hash_a,
+            identity_dedup_hash=tier1_hash_x,
+        )
+        # Seed row2 — as produced by syncing connB under identity Y (separate identity).
+        row2 = Transaction(
+            id=_uuid(),
+            account_id=account_b.id,
+            provider_transaction_id=shared_txn_id,
+            status="booked",
+            amount=Decimal("25.00"),
+            currency="GBP",
+            transaction_type="debit",
+            description="DUPLICATE MERCHANT",
+            transaction_date="2024-03-01",
+            dedup_hash=legacy_hash_b,
+            identity_dedup_hash=tier1_hash_y,
+        )
+        db_session.add_all([row1, row2])
+        await db_session.flush()
+
+        row1_id = row1.id
+        row2_id = row2.id
+
+        # Simulate merge: Y → X (re-point acctB to identity_x).
+        account_b.identity_id = identity_x.id
+        await db_session.flush()
+
+        # Re-sync connection B — this is the crash path before the fix.
+        txn_item = _make_txn_item(
+            shared_txn_id, amount=Decimal("25.00"), description="DUPLICATE MERCHANT"
+        )
+        inserted = await _do_sync_transactions(db_session, conn_b, account_b, [txn_item])
+
+        # No crash. insert count is 0 (Tier 1 hit on survivor row1).
+        assert inserted == 0, "Post-merge re-sync must not count as a new insert"
+
+        await db_session.flush()
+
+        # Exactly ONE row survives under HMAC(X:T).
+        result = await db_session.execute(
+            select(Transaction).where(Transaction.identity_dedup_hash == tier1_hash_x)
+        )
+        rows = result.scalars().all()
+        assert len(rows) == 1, (
+            f"Expected exactly 1 row after post-merge collapse, found {len(rows)}"
+        )
+
+        # The stale row2 must be gone.
+        stale_check = await db_session.execute(select(Transaction).where(Transaction.id == row2_id))
+        assert stale_check.scalar_one_or_none() is None, "Stale row2 must be deleted (collapsed)"
+
+        # The survivor is the original row1.
+        surviving_id = rows[0].id
+        assert surviving_id == row1_id, "Survivor must be the original row1 (connA)"
+        assert rows[0].identity_dedup_hash == tier1_hash_x
+
+        # Idempotency: second re-sync is a no-op — no crash, no new rows.
+        inserted_2 = await _do_sync_transactions(db_session, conn_b, account_b, [txn_item])
+        assert inserted_2 == 0, "Second re-sync must be idempotent"
+
+        result2 = await db_session.execute(
+            select(Transaction).where(Transaction.identity_dedup_hash == tier1_hash_x)
+        )
+        assert len(result2.scalars().all()) == 1, "Row count must stay 1 after idempotent re-sync"
