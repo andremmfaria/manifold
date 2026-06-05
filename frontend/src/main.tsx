@@ -23,6 +23,7 @@ import { cardDetailRoute } from '@/routes/cards/$cardId'
 import { settingsIndexRoute } from '@/routes/settings/index'
 import { settingsUsersRoute } from '@/routes/settings/users'
 import { settingsEmailRoute } from '@/routes/settings/email'
+import { settingsSecurityRoute } from '@/routes/settings/security'
 import { settingsUserDetailRoute } from '@/routes/settings/users/$userId'
 import { settingsAccessRoute } from '@/routes/settings/access'
 import { settingsSessionsRoute } from '@/routes/settings/sessions'
@@ -56,6 +57,7 @@ const routeTree = rootRoute.addChildren([
   settingsIndexRoute,
   settingsUsersRoute,
   settingsEmailRoute,
+  settingsSecurityRoute,
   settingsUserDetailRoute,
   settingsAccessRoute,
   settingsSessionsRoute,

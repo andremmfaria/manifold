@@ -22,6 +22,7 @@ class Settings(BaseSettings):
 
     access_token_expire_minutes: int = 15
     refresh_token_expire_days: int = 7
+    session_idle_ttl_seconds: int = 900
 
     truelayer_client_id: str = ""
     truelayer_client_secret: str = ""

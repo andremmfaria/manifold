@@ -1,3 +1,7 @@
+from __future__ import annotations
+
+from datetime import datetime
+
 from pydantic import BaseModel
 
 
@@ -10,6 +14,13 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     expires_in: int
+    idle_expires_at: datetime | None = None
+    # Remaining seconds until idle expiry, computed server-side. Clients anchor their
+    # countdown to their OWN clock (now + this) rather than comparing the absolute
+    # idle_expires_at against their local clock — the latter breaks under client/server
+    # clock skew and causes immediate logout.
+    idle_expires_in_seconds: int | None = None
+    idle_ttl_seconds: int | None = None
 
 
 class MeResponse(BaseModel):
@@ -19,6 +30,9 @@ class MeResponse(BaseModel):
     mustChangePassword: bool
     first_name: str | None = None
     last_name: str | None = None
+    idle_expires_at: datetime | None = None
+    idle_expires_in_seconds: int | None = None
+    idle_ttl_seconds: int | None = None
 
 
 class ChangePasswordRequest(BaseModel):
@@ -36,3 +50,9 @@ class SessionResponse(BaseModel):
     created_at: str
     revoked_at: str | None = None
     is_current: bool = False
+
+
+class HeartbeatResponse(BaseModel):
+    idle_expires_at: datetime
+    idle_expires_in_seconds: int
+    idle_ttl_seconds: int

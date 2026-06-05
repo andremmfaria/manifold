@@ -11,6 +11,7 @@ import {
   Repeat,
   CalendarClock,
   ShieldCheck,
+  ShieldAlert,
   Users,
   MonitorSmartphone,
   PanelLeftClose,
@@ -133,6 +134,10 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
             />
             <NavLink
               item={{ to: '/settings/email', label: 'Email', icon: Mail }}
+              collapsed={collapsed}
+            />
+            <NavLink
+              item={{ to: '/settings/security', label: 'Security', icon: ShieldAlert }}
               collapsed={collapsed}
             />
           </>

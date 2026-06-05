@@ -27,6 +27,7 @@ from manifold.api.notification_deliveries import router as notification_deliveri
 from manifold.api.notifiers import router as notifiers_router
 from manifold.api.providers import router as providers_router
 from manifold.api.recurrence_profiles import router as recurrence_profiles_router
+from manifold.api.session_settings import router as session_settings_router
 from manifold.api.settings import router as settings_router
 from manifold.api.standing_orders import router as standing_orders_router
 from manifold.api.sync import router as sync_router
@@ -191,6 +192,11 @@ def create_app() -> FastAPI:
         email_settings_router,
         prefix="/api/v1/email-settings",
         tags=["email-settings"],
+    )
+    app.include_router(
+        session_settings_router,
+        prefix="/api/v1/session-settings",
+        tags=["session-settings"],
     )
     app.include_router(
         email_webhooks_router,

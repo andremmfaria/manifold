@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi import Cookie, Depends, Header, HTTPException, status
 from jose import JWTError, jwt
@@ -11,6 +11,11 @@ from manifold.database import get_session
 from manifold.logging import session_id_var, user_id_var
 from manifold.models.user import RefreshToken, User, UserSession
 from manifold.security.encryption import EncryptionService
+
+# Throttle window for bumping last_seen_at / idle_expires_at on every request.
+# Any authenticated request within this window skips the DB write to avoid
+# hammering the DB on high-frequency polling clients.
+_BUMP_THROTTLE_SECONDS = 30
 
 
 def _auth_error(detail: str = "unauthorized") -> HTTPException:
@@ -42,7 +47,52 @@ async def get_current_user_optional(
     if user is None or not user.is_active:
         raise _auth_error()
     user_id_var.set(str(user.id))
+
+    sid = payload.get("sid")
+    if isinstance(sid, str):
+        await _enforce_idle_timeout(session, sid)
+
     return user
+
+
+async def _enforce_idle_timeout(session: AsyncSession, sid: str) -> None:
+    """Check and bump the idle expiry for the given session id.
+
+    Imported lazily to avoid a circular import: session_settings imports deps,
+    so deps must not import session_settings at module level.
+    """
+    from manifold.api.session_settings import get_idle_ttl_seconds  # noqa: PLC0415
+
+    user_session = await session.get(UserSession, sid)
+    if user_session is None or user_session.revoked_at is not None:
+        raise _auth_error("session_revoked")
+
+    now = datetime.now(UTC)
+    idle_expires_at = user_session.idle_expires_at
+    if idle_expires_at is not None:
+        # Coerce naive timestamps stored by SQLite (no tz info) to UTC.
+        if idle_expires_at.tzinfo is None:
+            idle_expires_at = idle_expires_at.replace(tzinfo=UTC)
+        if now > idle_expires_at:
+            await revoke_session_tokens(session, sid, reason="idle_timeout")
+            await session.commit()
+            raise _auth_error("idle_timeout")
+
+    # Throttled bump — skip if already bumped within the last 30 s.
+    last_seen = user_session.last_seen_at
+    if last_seen is not None and last_seen.tzinfo is None:
+        last_seen = last_seen.replace(tzinfo=UTC)
+
+    if last_seen is None or (now - last_seen) > timedelta(seconds=_BUMP_THROTTLE_SECONDS):
+        ttl = await get_idle_ttl_seconds(session)
+        user_session.last_seen_at = now
+        user_session.idle_expires_at = now + timedelta(seconds=ttl)
+        session.add(user_session)
+        # Commit so the bump is durable: read-only endpoints don't commit
+        # themselves, but activity tracking is a persistent side-effect.
+        await session.commit()
+
+    session_id_var.set(sid)
 
 
 async def get_current_user(
@@ -86,6 +136,36 @@ async def get_current_session(
     if current_session is not None:
         session_id_var.set(str(current_session.id))
     return current_session
+
+
+async def get_current_session_by_sid(
+    session: AsyncSession = Depends(get_session),
+    authorization: str | None = Header(default=None),
+    access_token: str | None = Cookie(default=None),
+) -> UserSession | None:
+    """Load the UserSession identified by the ``sid`` claim in the current access token.
+
+    Returns None if the token has no sid claim (legacy token).  Raises 401 if the
+    sid is present but the session is missing or revoked — the idle check in
+    get_current_user_optional already ran by the time this dep is resolved, so a
+    revoked / expired session is caught there first.
+    """
+    token = access_token
+    if token is None and authorization and authorization.lower().startswith("bearer "):
+        token = authorization.split(" ", 1)[1]
+    if token is None:
+        return None
+    try:
+        payload = jwt.decode(token, EncryptionService().jwt_signing_key, algorithms=["HS256"])
+    except JWTError:
+        return None
+    sid = payload.get("sid")
+    if not isinstance(sid, str):
+        return None
+    user_session = await session.get(UserSession, sid)
+    if user_session is None or user_session.revoked_at is not None:
+        raise _auth_error("session_revoked")
+    return user_session
 
 
 async def revoke_session_tokens(

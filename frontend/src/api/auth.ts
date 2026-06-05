@@ -10,6 +10,9 @@ export type MeResponse = {
   mustChangePassword: boolean
   first_name: string | null
   last_name: string | null
+  idle_expires_at?: string
+  idle_expires_in_seconds?: number
+  idle_ttl_seconds?: number
 }
 
 export const authApi = {

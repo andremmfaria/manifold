@@ -25,6 +25,7 @@ from manifold.models.oauth_state import OAuthState
 from manifold.models.pending_transaction import PendingTransaction
 from manifold.models.provider_connection import ProviderConnection
 from manifold.models.recurrence_profile import RecurrenceProfile
+from manifold.models.session_settings import InstanceSessionSettings
 from manifold.models.standing_order import StandingOrder
 from manifold.models.sync_run import SyncRun
 from manifold.models.transaction import Transaction
@@ -51,6 +52,7 @@ __all__ = [
     "EmailWebhookEvent",
     "Event",
     "InstanceEmailSettings",
+    "InstanceSessionSettings",
     "NotificationDelivery",
     "NotifierConfig",
     "OAuthState",

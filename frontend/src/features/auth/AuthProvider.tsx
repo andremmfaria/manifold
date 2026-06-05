@@ -10,6 +10,11 @@ export type AuthContextValue = {
   firstName: string | null
   lastName: string | null
   mustChangePassword: boolean
+  idleExpiresAt: string | null
+  idleTtlSeconds: number | null
+  // Accepts the server-provided remaining seconds and anchors the deadline to the local
+  // clock, so the countdown is immune to client/server clock skew.
+  setIdleExpiry: (expiresInSeconds: number, ttl: number) => void
   login: (payload: LoginPayload) => Promise<void>
   logout: () => Promise<void>
   changePassword: (payload: PasswordPayload) => Promise<void>
@@ -18,6 +23,13 @@ export type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | null>(null)
 
+// Turn a server-provided "seconds remaining" into an absolute deadline on the LOCAL
+// clock. The countdown then compares two local-clock values, so a wrong server clock
+// can never make the session look already-expired at login.
+function deadlineFromSeconds(seconds: number): string {
+  return new Date(Date.now() + Math.max(0, seconds) * 1000).toISOString()
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isAuthenticated, setIsAuthenticated] = useState(false)
   const [role, setRole] = useState<string | null>(null)
@@ -25,6 +37,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [firstName, setFirstName] = useState<string | null>(null)
   const [lastName, setLastName] = useState<string | null>(null)
   const [mustChangePassword, setMustChangePassword] = useState(false)
+  const [idleExpiresAt, setIdleExpiresAt] = useState<string | null>(null)
+  const [idleTtlSeconds, setIdleTtlSeconds] = useState<number | null>(null)
   const queryClient = useQueryClient()
 
   function setUnauthenticated() {
@@ -34,6 +48,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setFirstName(null)
     setLastName(null)
     setMustChangePassword(false)
+    setIdleExpiresAt(null)
+    setIdleTtlSeconds(null)
   }
 
   async function refreshMe() {
@@ -51,6 +67,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setFirstName(me.first_name)
       setLastName(me.last_name)
       setMustChangePassword(me.mustChangePassword)
+      // Prefer the skew-immune duration; fall back to the absolute timestamp only if
+      // an older backend doesn't send it.
+      if (me.idle_expires_in_seconds != null)
+        setIdleExpiresAt(deadlineFromSeconds(me.idle_expires_in_seconds))
+      else if (me.idle_expires_at !== undefined) setIdleExpiresAt(me.idle_expires_at ?? null)
+      if (me.idle_ttl_seconds !== undefined) setIdleTtlSeconds(me.idle_ttl_seconds ?? null)
     } catch {
       clearSessionHint()
       setUnauthenticated()
@@ -69,6 +91,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       firstName,
       lastName,
       mustChangePassword,
+      idleExpiresAt,
+      idleTtlSeconds,
+      setIdleExpiry: (expiresInSeconds: number, ttl: number) => {
+        setIdleExpiresAt(deadlineFromSeconds(expiresInSeconds))
+        setIdleTtlSeconds(ttl)
+      },
       login: async (payload) => {
         // Drop any cached query data from a previous session before the new
         // user loads, so user B never sees user A's accounts/transactions/etc.
@@ -90,7 +118,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       },
       refreshMe,
     }),
-    [isAuthenticated, mustChangePassword, role, username, firstName, lastName, queryClient],
+    [isAuthenticated, mustChangePassword, role, username, firstName, lastName, idleExpiresAt, idleTtlSeconds, queryClient],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

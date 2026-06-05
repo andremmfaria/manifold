@@ -158,8 +158,9 @@ async def test_revoke_other_sessions_keeps_current(client, test_user):
 
     assert primary_sessions.status_code == 200
     assert len(primary_sessions.json()) == 1
-    assert other_sessions.status_code == 200
-    assert len(other_sessions.json()) == 1
+    # With server-side session enforcement the revoked client's access token is
+    # rejected immediately (session_revoked), not just on next refresh.
+    assert other_sessions.status_code == 401
     assert other_refresh.status_code == 401
 
 
