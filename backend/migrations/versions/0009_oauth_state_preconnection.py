@@ -52,7 +52,11 @@ def upgrade() -> None:
     #    and add display_name.  All done in one batch_alter_table pass (SQLite rebuilds
     #    the table once, not once per operation).
     with op.batch_alter_table("oauth_states") as batch_op:
-        batch_op.alter_column("user_id", nullable=False)
+        batch_op.alter_column(
+            "user_id",
+            existing_type=sa.String(length=36),
+            nullable=False,
+        )
         batch_op.create_foreign_key(
             "fk_oauth_states_user_id",
             "users",
@@ -61,7 +65,11 @@ def upgrade() -> None:
         )
         batch_op.create_index("ix_oauth_states_user_id", ["user_id"])
         # Relax connection_id nullability (existing FK + its index are preserved).
-        batch_op.alter_column("connection_id", nullable=True)
+        batch_op.alter_column(
+            "connection_id",
+            existing_type=sa.String(length=36),
+            nullable=True,
+        )
         # display_name stored as LargeBinary (EncryptedText impl) — Text here is the
         # logical column type; the ORM layer handles the blob encoding.
         batch_op.add_column(sa.Column("display_name", sa.LargeBinary(), nullable=True))
@@ -79,4 +87,8 @@ def downgrade() -> None:
         batch_op.drop_constraint("fk_oauth_states_user_id", type_="foreignkey")
         batch_op.drop_column("user_id")
         # Restore connection_id NOT NULL.
-        batch_op.alter_column("connection_id", nullable=False)
+        batch_op.alter_column(
+            "connection_id",
+            existing_type=sa.String(length=36),
+            nullable=False,
+        )
