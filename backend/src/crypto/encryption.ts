@@ -23,6 +23,11 @@ export const HKDF_INFO = {
   fingerprint: "manifold-fingerprint",
   txnDedup: "manifold-txn-dedup",
   txnContent: "manifold-txn-content",
+  /** Phase I.4 (`.plans/redesign/passkeys-2fa-design.md` §3): a SEPARATE HKDF label from
+   *  `jwtSigning`, deriving a different key -- this is what makes a partial-auth `mfa_token`
+   *  structurally unable to pass `verifyAccessToken`'s signature check (and vice versa), a
+   *  stronger guarantee than a shared key + different claim shape would give. */
+  mfaToken: "manifold-mfa-token",
 } as const;
 
 /** Byte-identical to Python's `HKDF(algorithm=SHA256(), length=32, salt=None, info=info).derive(secret_key)`. */
@@ -49,6 +54,10 @@ export function txnDedupKey(secretKey: string): Buffer {
 
 export function txnContentKey(secretKey: string): Buffer {
   return deriveKey(secretKey, HKDF_INFO.txnContent);
+}
+
+export function mfaTokenSigningKey(secretKey: string): Buffer {
+  return deriveKey(secretKey, HKDF_INFO.mfaToken);
 }
 
 /** `nonce(12) || ciphertext || tag(16)`, matching Python's `encrypt_bytes`. */

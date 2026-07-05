@@ -1,9 +1,10 @@
 /**
- * Phase F2 task 1 -- HTTP handler layer for the `auth` resource group (11 operations), a straight
- * port of `api/auth.py`. Every handler here is intentionally thin plumbing: cookie IO, JWT
- * issuance, and request/response shaping. The actual business rules it leans on already exist
- * upstream (Phase F0's `auth/session.ts`::`enforceIdleTimeout`/`hashToken`, Phase E's
- * `domain/users.ts`::`verifyPassword`/`changePassword`/`revokeSessionTokens`) -- this module does
+ * Phase F2 task 1 -- HTTP handler layer for the `auth` resource group (a straight port of
+ * `api/auth.py`), extended by Phase I.4 with 2FA-aware login. Every handler here is intentionally
+ * thin plumbing: cookie IO, JWT issuance, and request/response shaping. The actual business rules
+ * it leans on already exist upstream (Phase F0's `auth/session.ts`::`enforceIdleTimeout`/
+ * `hashToken`, Phase E's `domain/users.ts`::`verifyPassword`/`changePassword`/
+ * `revokeSessionTokens`, Phase I.4's `domain/two-factor.ts`::`is2faEnabled`) -- this module does
  * not re-implement any of them, per the plan's "no inline business/auth logic in handlers" rule.
  *
  * Ground-truth deltas from the Python source, flagged explicitly (not silently ported around):
@@ -21,20 +22,37 @@
  *    strings). Normalized below (`normalizeIp`) to match Python's form, since these values are
  *    surfaced verbatim in the sessions UI/security review and the `::ffff:` prefix is Node
  *    plumbing leaking into a value the FE and Python both treat as a plain IP string.
+ *
+ * Phase I.4 (`.plans/redesign/passkeys-2fa-design.md` §3): `login`'s session-creation block was
+ * extracted to `auth/issue-session.ts::issueSession` -- see that module's doc comment for why
+ * (shared with `handlers/two-factor.ts`'s 3 verify-success paths, so there is exactly ONE place a
+ * real session gets minted).
  */
-import type { NextFunction, Request, RequestHandler, Response } from "express";
+import type { Request, RequestHandler } from "express";
 import type { EntityManager } from "@mikro-orm/core";
-import { randomBytes } from "node:crypto";
 
 import { AuthError } from "../auth/errors.js";
-import { issueAccessToken } from "../auth/jwt.js";
-import { getCurrentSessionByRefreshToken, hashToken } from "../auth/session.js";
+import { issueAccessToken, issueMfaToken } from "../auth/jwt.js";
+import { hashToken } from "../auth/session.js";
 import { DEFAULT_IDLE_TTL_SECONDS, getIdleTtlSeconds } from "../auth/session-settings.js";
-import { jwtSigningKey } from "../crypto/encryption.js";
+import {
+  ACCESS_COOKIE_NAME,
+  ACCESS_TOKEN_EXPIRE_MINUTES,
+  DEVICE_COOKIE_NAME,
+  REFRESH_COOKIE_NAME,
+  REFRESH_TOKEN_EXPIRE_DAYS,
+  cookieOptions,
+  createRefreshToken,
+  issueSession,
+  serializeToken,
+} from "../auth/issue-session.js";
+import { jwtSigningKey, mfaTokenSigningKey } from "../crypto/encryption.js";
 import { changePassword, revokeSessionTokens, updateUser, verifyPassword } from "../domain/users.js";
 import { acceptInvite as acceptInviteDomain } from "../domain/invites.js";
 import { recordAuditEvent } from "../domain/audit-log.js";
+import { is2faEnabled } from "../domain/two-factor.js";
 import { RefreshToken, User, UserSession } from "../entities/users.js";
+import { UserTotp, WebauthnCredential } from "../entities/two-factor.js";
 import { route, type HandlerRoute } from "./route-types.js";
 
 /** Strips the IPv4-mapped-IPv6 prefix Node reports for IPv4 loopback/dual-stack connections, so
@@ -46,13 +64,22 @@ function normalizeIp(ip: string | null): string | null {
   return ip.startsWith("::ffff:") ? ip.slice("::ffff:".length) : ip;
 }
 
-const ACCESS_COOKIE_NAME = "access_token";
-const REFRESH_COOKIE_NAME = "refresh_token";
-const DEVICE_COOKIE_NAME = "device_binding";
+/** Phase I.4: the partial-auth cookie issued in place of a full session when `is2faEnabled`.
+ *  `sameSite:"strict"` (stricter than the other 3 cookies' `"lax"`) and `path:"/api/v1/auth"`
+ *  (narrower than their `"/"`) -- this token has no business being sent anywhere outside the
+ *  2FA-verify endpoints themselves. Exported for `handlers/two-factor.ts` to read it back. */
+export const MFA_COOKIE_NAME = "mfa_token";
+const MFA_TOKEN_MAX_AGE_SECONDS = 300;
 
-/** Matches `config.py` defaults exactly (`access_token_expire_minutes`, `refresh_token_expire_days`). */
-const ACCESS_TOKEN_EXPIRE_MINUTES = Number(process.env.ACCESS_TOKEN_EXPIRE_MINUTES ?? 15);
-const REFRESH_TOKEN_EXPIRE_DAYS = Number(process.env.REFRESH_TOKEN_EXPIRE_DAYS ?? 7);
+export function mfaCookieOptions(appEnv: string) {
+  return {
+    httpOnly: true,
+    sameSite: "strict" as const,
+    secure: appEnv !== "development",
+    maxAge: MFA_TOKEN_MAX_AGE_SECONDS * 1000,
+    path: "/api/v1/auth",
+  };
+}
 
 export interface AuthHandlerDeps {
   /** Public routes (login/refresh) run before F0's auth middleware, so they fork their own EM. */
@@ -60,16 +87,6 @@ export interface AuthHandlerDeps {
   secretKey: string;
   /** `app_env !== 'development'` per `config.py::secure_cookies` -- Phase F2.1 cookie-flags rule. */
   appEnv: string;
-}
-
-function cookieOptions(appEnv: string, maxAgeSeconds: number) {
-  return {
-    httpOnly: true,
-    sameSite: "lax" as const,
-    secure: appEnv !== "development",
-    maxAge: maxAgeSeconds * 1000,
-    path: "/",
-  };
 }
 
 function idleExpiresInSeconds(idleExpiresAt: Date | null | undefined): number | undefined {
@@ -95,22 +112,6 @@ function serializeMe(user: User, session: UserSession | null, idleTtlSeconds: nu
   };
 }
 
-function serializeToken(
-  accessToken: string,
-  expiresIn: number,
-  session: UserSession,
-  idleTtlSeconds: number,
-) {
-  return {
-    access_token: accessToken,
-    token_type: "bearer",
-    expires_in: expiresIn,
-    idle_expires_at: session.idleExpiresAt?.toISOString(),
-    idle_expires_in_seconds: idleExpiresInSeconds(session.idleExpiresAt),
-    idle_ttl_seconds: idleTtlSeconds,
-  };
-}
-
 function serializeSession(session: UserSession, currentSessionId: string | null) {
   return {
     id: session.id,
@@ -125,43 +126,31 @@ function serializeSession(session: UserSession, currentSessionId: string | null)
   };
 }
 
-/** Port of `auth.py::_find_active_session_for_browser`: dedup key is (user_id, user_agent); a
- *  missing user-agent header never dedups (always creates a new session), matching Python's
- *  `if user_agent is None: return None` early-out. */
-async function findActiveSessionForBrowser(
-  em: EntityManager,
-  userId: string,
-  userAgent: string | null,
-): Promise<UserSession | null> {
-  if (userAgent === null) {
-    return null;
+/** Phase I.4 (`.plans/redesign/passkeys-2fa-design.md` §4): the `methods` array on
+ *  `MfaChallengeResponse` -- descriptive, not exhaustive-guarantee (informational for the FE's
+ *  "choose a method" UI), computed DEK-free same as `is2faEnabled` itself. */
+async function availableMfaMethods(em: EntityManager, userId: string): Promise<string[]> {
+  const methods: string[] = [];
+  const totpConfirmed = await em.count(UserTotp, { user: userId, confirmedAt: { $ne: null } });
+  if (totpConfirmed > 0) {
+    methods.push("totp");
   }
-  return em.findOne(UserSession, {
-    user: userId,
-    userAgent,
-    revokedAt: null,
-  });
-}
-
-async function createRefreshToken(
-  em: EntityManager,
-  user: User,
-  session: UserSession,
-): Promise<string> {
-  const rawToken = randomBytes(36).toString("base64url");
-  em.create(RefreshToken, {
-    user: em.getReference(User, user.id),
-    session: em.getReference(UserSession, session.id),
-    tokenHash: hashToken(rawToken),
-    issuedAt: new Date(),
-    expiresAt: new Date(Date.now() + REFRESH_TOKEN_EXPIRE_DAYS * 86_400_000),
-  });
-  return rawToken;
+  const webauthnCount = await em.count(WebauthnCredential, { user: userId });
+  if (webauthnCount > 0) {
+    methods.push("webauthn");
+  }
+  // Recovery codes are always a valid fallback once ANY other 2FA method is enrolled (confirmed
+  // by `confirmTotp` issuing 10 on the same call) -- listed whenever 2FA is enabled at all.
+  if (methods.length > 0) {
+    methods.push("recovery_code");
+  }
+  return methods;
 }
 
 export function createAuthHandlers(deps: AuthHandlerDeps): { routes: HandlerRoute[] } {
   const { forkEm, secretKey, appEnv } = deps;
   const jwtKey = jwtSigningKey(secretKey);
+  const mfaKey = mfaTokenSigningKey(secretKey);
 
   const login: RequestHandler = (req, res, next) => {
     void (async () => {
@@ -188,72 +177,33 @@ export function createAuthHandlers(deps: AuthHandlerDeps): { routes: HandlerRout
         throw new AuthError("invalid_credentials");
       }
 
-      const userAgent = req.headers["user-agent"] ?? null;
-      const existingSession = await findActiveSessionForBrowser(
-        em,
-        user.id,
-        typeof userAgent === "string" ? userAgent : null,
-      );
-      const ttl = await getIdleTtlSeconds(em, DEFAULT_IDLE_TTL_SECONDS);
-      const now = new Date();
-      const deviceCookie = randomBytes(24).toString("base64url");
-      const remoteIp = normalizeIp(req.ip ?? null);
-      const deviceLabelHeader = req.headers["x-device-label"];
-
-      let session: UserSession;
-      if (existingSession !== null) {
-        existingSession.deviceCookieHash = hashToken(deviceCookie);
-        existingSession.lastSeenAt = now;
-        existingSession.idleExpiresAt = new Date(now.getTime() + ttl * 1000);
-        existingSession.ipLast = remoteIp;
-        if (typeof deviceLabelHeader === "string" && deviceLabelHeader.length > 0) {
-          existingSession.deviceLabel = deviceLabelHeader;
-        }
-        await em.nativeUpdate(
-          RefreshToken,
-          { session: existingSession.id, revokedAt: null },
-          { revokedAt: now },
-        );
-        session = existingSession;
-      } else {
-        session = em.create(UserSession, {
-          user: em.getReference(User, user.id),
-          deviceCookieHash: hashToken(deviceCookie),
-          deviceLabel: typeof deviceLabelHeader === "string" ? deviceLabelHeader : null,
-          userAgent: typeof userAgent === "string" ? userAgent : null,
-          ipFirst: remoteIp,
-          ipLast: remoteIp,
-          lastSeenAt: now,
-          createdAt: now,
-          idleExpiresAt: new Date(now.getTime() + ttl * 1000),
+      // Phase I.4 (`.plans/redesign/passkeys-2fa-design.md` §3): the sole downgrade guard --
+      // password alone never reaches `issueSession` for a 2FA-enrolled user. Checked BEFORE any
+      // session/cookie is created.
+      if (await is2faEnabled(em, user.id)) {
+        const methods = await availableMfaMethods(em, user.id);
+        const mfaToken = await issueMfaToken({ sub: user.id, methods }, mfaKey);
+        recordAuditEvent(em, {
+          actorUserId: user.id,
+          action: "login_mfa_challenge",
+          targetType: "user",
+          targetId: user.id,
+          ipAddress: normalizeIp(req.ip ?? null),
         });
+        await em.flush();
+        res.cookie(MFA_COOKIE_NAME, mfaToken, mfaCookieOptions(appEnv));
+        res.status(200).json({ mfa_required: true, methods });
+        return;
       }
-      await em.flush();
 
-      const refreshTokenRaw = await createRefreshToken(em, user, session);
-      const expiresIn = ACCESS_TOKEN_EXPIRE_MINUTES * 60;
-      const accessToken = await issueAccessToken(
-        { sub: user.id, isSuperadmin: user.isSuperadmin, sid: session.id },
-        jwtKey,
-        expiresIn,
-      );
       recordAuditEvent(em, {
         actorUserId: user.id,
         action: "login_success",
         targetType: "user",
         targetId: user.id,
-        ipAddress: remoteIp,
+        ipAddress: normalizeIp(req.ip ?? null),
       });
-      await em.flush();
-
-      res.cookie(ACCESS_COOKIE_NAME, accessToken, cookieOptions(appEnv, expiresIn));
-      res.cookie(
-        REFRESH_COOKIE_NAME,
-        refreshTokenRaw,
-        cookieOptions(appEnv, REFRESH_TOKEN_EXPIRE_DAYS * 86_400),
-      );
-      res.cookie(DEVICE_COOKIE_NAME, deviceCookie, cookieOptions(appEnv, 90 * 86_400));
-      res.status(200).json(serializeToken(accessToken, expiresIn, session, ttl));
+      await issueSession(em, user, req, res, { appEnv, secretKey });
     })().catch(next);
   };
 
@@ -513,10 +463,12 @@ export function createAuthHandlers(deps: AuthHandlerDeps): { routes: HandlerRout
   };
 }
 
-/** Cookie header read helper for the two PUBLIC routes (login/refresh run before F0's auth
+/** Cookie header read helper for the PUBLIC routes (login/refresh run before F0's auth
  *  middleware, so there is no parsed-cookie jar on `req` yet -- mirrors `middleware/auth.ts`'s own
- *  hand-rolled parser rather than pulling in `cookie-parser` for one field read). */
-function readRawCookie(req: Request, name: string): string | null {
+ *  hand-rolled parser rather than pulling in `cookie-parser` for one field read). Exported for
+ *  `handlers/two-factor.ts`'s own public 2FA-verify handlers, which need to read the same
+ *  `mfa_token`-shaped cookie before any middleware has parsed it. */
+export function readRawCookie(req: Request, name: string): string | null {
   const header = req.headers.cookie;
   if (!header) {
     return null;

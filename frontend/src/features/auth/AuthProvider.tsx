@@ -6,12 +6,22 @@ import {
   getMe,
   changePassword as changePasswordRequest,
 } from '@/generated/auth/auth'
+import {
+  verifyTotp as verifyTotpRequest,
+  verifyRecoveryCode as verifyRecoveryCodeRequest,
+} from '@/generated/two-factor/two-factor'
 import type { LoginRequest, ChangePasswordRequest } from '@/generated/models'
 import { clearSessionHint, hasSessionHint, setSessionHint } from '@/lib/session-hint'
 import { onMustChangePasswordDetected } from '@/lib/must-change-password-bus'
 
 export type LoginPayload = LoginRequest
 export type PasswordPayload = ChangePasswordRequest
+
+/** Phase I.4 (`.plans/redesign/passkeys-2fa-design.md` §3): non-null while `login()` has
+ *  returned `MfaChallengeResponse` instead of a real session -- the caller (LoginPage) must
+ *  collect a 2nd factor via `verifyTotp`/`verifyRecoveryCode` (or the WebAuthn ceremony, called
+ *  directly against the generated client -- see `routes/login.tsx`) before a session exists. */
+export type MfaChallenge = { methods: string[] }
 
 export type AuthContextValue = {
   isAuthenticated: boolean
@@ -23,10 +33,19 @@ export type AuthContextValue = {
   mustChangePassword: boolean
   idleExpiresAt: string | null
   idleTtlSeconds: number | null
+  mfaChallenge: MfaChallenge | null
   // Accepts the server-provided remaining seconds and anchors the deadline to the local
   // clock, so the countdown is immune to client/server clock skew.
   setIdleExpiry: (expiresInSeconds: number, ttl: number) => void
   login: (payload: LoginPayload) => Promise<void>
+  verifyTotp: (code: string) => Promise<void>
+  verifyRecoveryCode: (recoveryCode: string) => Promise<void>
+  /** Called once a WebAuthn ceremony (run by the caller directly against the generated
+   *  `webauthnAuthenticateVerify` client, since it needs the browser's `navigator.credentials`
+   *  API) has already completed the session server-side -- just refreshes local auth state and
+   *  clears the pending challenge. */
+  completeMfaChallenge: () => Promise<void>
+  cancelMfaChallenge: () => void
   logout: () => Promise<void>
   changePassword: (payload: PasswordPayload) => Promise<void>
   refreshMe: () => Promise<void>
@@ -51,6 +70,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [mustChangePassword, setMustChangePassword] = useState(false)
   const [idleExpiresAt, setIdleExpiresAt] = useState<string | null>(null)
   const [idleTtlSeconds, setIdleTtlSeconds] = useState<number | null>(null)
+  const [mfaChallenge, setMfaChallenge] = useState<MfaChallenge | null>(null)
   const queryClient = useQueryClient()
 
   function setUnauthenticated() {
@@ -119,6 +139,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       mustChangePassword,
       idleExpiresAt,
       idleTtlSeconds,
+      mfaChallenge,
       setIdleExpiry: (expiresInSeconds: number, ttl: number) => {
         setIdleExpiresAt(deadlineFromSeconds(expiresInSeconds))
         setIdleTtlSeconds(ttl)
@@ -131,9 +152,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (result.status !== 200) {
           throw new Error('login failed')
         }
+        // Phase I.4: `login` returns `MfaChallengeResponse` (still HTTP 200) instead of a real
+        // session when the account has 2FA enabled -- no session cookie was set, so this must
+        // NOT call `setSessionHint()`/`refreshMe()` yet. `LoginPage` reads `mfaChallenge` and
+        // renders the 2nd-factor step; a real session only exists once `verifyTotp`/
+        // `verifyRecoveryCode`/`completeMfaChallenge` (WebAuthn) succeeds.
+        if ('mfa_required' in result.data && result.data.mfa_required) {
+          setMfaChallenge({ methods: result.data.methods })
+          return
+        }
+        setMfaChallenge(null)
         setSessionHint()
         await refreshMe()
       },
+      verifyTotp: async (code) => {
+        const result = await verifyTotpRequest({ code })
+        if (result.status !== 200) {
+          throw new Error('2fa verification failed')
+        }
+        setMfaChallenge(null)
+        setSessionHint()
+        await refreshMe()
+      },
+      verifyRecoveryCode: async (recoveryCode) => {
+        const result = await verifyRecoveryCodeRequest({ recovery_code: recoveryCode })
+        if (result.status !== 200) {
+          throw new Error('recovery code verification failed')
+        }
+        setMfaChallenge(null)
+        setSessionHint()
+        await refreshMe()
+      },
+      completeMfaChallenge: async () => {
+        setMfaChallenge(null)
+        setSessionHint()
+        await refreshMe()
+      },
+      cancelMfaChallenge: () => setMfaChallenge(null),
       logout: async () => {
         await logoutRequest()
         clearSessionHint()
@@ -160,6 +215,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       lastName,
       idleExpiresAt,
       idleTtlSeconds,
+      mfaChallenge,
       queryClient,
     ],
   )

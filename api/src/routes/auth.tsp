@@ -2,6 +2,7 @@ import "@typespec/http";
 import "@typespec/openapi";
 import "../models/common.tsp";
 import "../models/auth.tsp";
+import "../models/two-factor.tsp";
 
 using TypeSpec.Http;
 using TypeSpec.OpenAPI;
@@ -15,10 +16,19 @@ namespace Manifold;
 @tag("Auth")
 @route("/api/v1/auth")
 interface Auth {
+  /** Phase I.4 (`.plans/redesign/passkeys-2fa-design.md` §3): when `is2faEnabled` for the
+   * resolved user, returns `MfaChallengeResponse` instead of `TokenResponse` -- NO access/
+   * refresh/device cookie is issued in that case, only the short-TTL `mfa_token` cookie (the sole
+   * downgrade guard: a caller who only proved the password can never reach a full session without
+   * also completing a 2nd factor via `TwoFactor`'s `verifyTotp`/`verifyRecoveryCode`/
+   * `webauthnAuthenticateVerify`). Both response shapes share the 200 status code; callers
+   * discriminate on the presence of `mfa_required`. */
   @post
   @route("/login")
   @operationId("login")
-  login(@body body: LoginRequest): TokenResponse | UnauthorizedError | UnprocessableEntityError;
+  login(
+    @body body: LoginRequest,
+  ): TokenResponse | MfaChallengeResponse | UnauthorizedError | UnprocessableEntityError;
 
   @post
   @route("/logout")

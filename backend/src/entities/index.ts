@@ -14,6 +14,7 @@ export * from "./notification-preferences.js";
 export * from "./job-run-status.js";
 export * from "./invites.js";
 export * from "./audit-log.js";
+export * from "./two-factor.js";
 
 import { AccountAccess, RefreshToken, User, UserSession } from "./users.js";
 import {
@@ -52,6 +53,7 @@ import { NotificationPreferences } from "./notification-preferences.js";
 import { JobRunStatus } from "./job-run-status.js";
 import { UserInvite } from "./invites.js";
 import { AuditLogEntry } from "./audit-log.js";
+import { MfaThrottle, RecoveryCode, UserTotp, WebauthnChallenge, WebauthnCredential } from "./two-factor.js";
 
 /**
  * The 32 alembic-head tables this port originally modeled (`alembic_version` deliberately
@@ -101,4 +103,9 @@ export const ALL_ENTITIES = [
   JobRunStatus,
   UserInvite,
   AuditLogEntry,
+  WebauthnCredential,
+  UserTotp,
+  RecoveryCode,
+  WebauthnChallenge,
+  MfaThrottle,
 ] as const;

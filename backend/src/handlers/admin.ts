@@ -27,6 +27,7 @@ import { JobRunStatus } from "../entities/job-run-status.js";
 import { AuditLogEntry } from "../entities/audit-log.js";
 import { createInvite, sendInviteEmail } from "../domain/invites.js";
 import { listAuditLog, recordAuditEvent } from "../domain/audit-log.js";
+import { adminResetTwoFactor as adminResetTwoFactorDomain } from "../domain/two-factor.js";
 import type { HandlerDeps, HandlerRoute } from "./route-types.js";
 import { route } from "./route-types.js";
 
@@ -198,6 +199,27 @@ export function createAdminHandlers(deps: HandlerDeps): { routes: HandlerRoute[]
     })().catch(next);
   };
 
+  /** Phase I.4 (`.plans/redesign/passkeys-2fa-design.md` §3): DEK-free deletes (the superadmin
+   *  never reads a TOTP secret or credential), idempotent (a user with no 2FA at all still 204s).
+   *  Audit-logged -- resetting someone else's 2nd factor is exactly the security-sensitive admin
+   *  action Phase I.6's audit log exists for. */
+  const adminResetTwoFactor: RequestHandler = (req, res, next) => {
+    void (async () => {
+      const em = req.authEm!;
+      const authUser = req.authUser!;
+      const targetUserId = String(req.params.user_id);
+      await adminResetTwoFactorDomain(em, targetUserId);
+      recordAuditEvent(em, {
+        actorUserId: authUser.id,
+        action: "admin_reset_2fa",
+        targetType: "user",
+        targetId: targetUserId,
+      });
+      await em.flush();
+      res.status(204).end();
+    })().catch(next);
+  };
+
   return {
     routes: [
       route("get", "/api/v1/admin/jobs", requireSuperadmin, listAdminJobs),
@@ -227,6 +249,7 @@ export function createAdminHandlers(deps: HandlerDeps): { routes: HandlerRoute[]
       ),
       route("post", "/api/v1/admin/users/invite", requireSuperadmin, inviteUser),
       route("get", "/api/v1/admin/audit-log", requireSuperadmin, listAuditLogHandler),
+      route("delete", "/api/v1/admin/users/:user_id/2fa", requireSuperadmin, adminResetTwoFactor),
     ],
   };
 }

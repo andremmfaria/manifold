@@ -1,8 +1,13 @@
 import { FormEvent, useEffect, useState } from 'react'
 import { createRoute, redirect, useNavigate, useSearch } from '@tanstack/react-router'
+import { startAuthentication } from '@simplewebauthn/browser'
 import { rootRoute } from './__root'
 import type { AuthContextValue } from '@/features/auth/AuthProvider'
 import { useAuth } from '@/features/auth/useAuth'
+import {
+  webauthnAuthenticateOptions,
+  webauthnAuthenticateVerify,
+} from '@/generated/two-factor/two-factor'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
@@ -63,6 +68,12 @@ function LoginPage() {
     } catch {
       setError('Login failed')
     }
+  }
+
+  // Phase I.4: `auth.login()` resolved to `MfaChallengeResponse` (still no session) -- collect
+  // the 2nd factor before this route's own redirect effect ever sees `isAuthenticated: true`.
+  if (auth.mfaChallenge) {
+    return <MfaChallengeStep methods={auth.mfaChallenge.methods} />
   }
 
   return (
@@ -175,6 +186,139 @@ function LoginPage() {
           </ul>
         </div>
       </aside>
+    </div>
+  )
+}
+
+/**
+ * Phase I.4 (`.plans/redesign/passkeys-2fa-design.md` §3/§4): the 2nd-factor step, rendered in
+ * place of the credentials form once `auth.login()` has returned `MfaChallengeResponse`. Offers
+ * whichever methods the account actually has enrolled (`methods`, from that response) --
+ * TOTP/recovery-code submit through `AuthProvider`'s own `verifyTotp`/`verifyRecoveryCode` (which
+ * call the contract endpoints and refresh auth state on success); the WebAuthn/passkey path runs
+ * the real browser ceremony directly against the generated client (`@simplewebauthn/browser`'s
+ * `startAuthentication`, the one piece that must live in a component, not `AuthProvider`, since it
+ * needs the browser's `navigator.credentials` API), then calls `auth.completeMfaChallenge()` to
+ * pick up the session the backend already issued.
+ */
+function MfaChallengeStep({ methods }: { methods: string[] }) {
+  const auth = useAuth()
+  const [mode, setMode] = useState<'totp' | 'recovery'>(
+    methods.includes('totp') ? 'totp' : 'recovery',
+  )
+  const [code, setCode] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [submitting, setSubmitting] = useState(false)
+  const [webauthnPending, setWebauthnPending] = useState(false)
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault()
+    setError(null)
+    setSubmitting(true)
+    try {
+      if (mode === 'totp') await auth.verifyTotp(code)
+      else await auth.verifyRecoveryCode(code)
+    } catch {
+      setError(mode === 'totp' ? 'Invalid or expired code.' : 'Invalid or already-used recovery code.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  async function onUsePasskey() {
+    setError(null)
+    setWebauthnPending(true)
+    try {
+      const optionsRes = await webauthnAuthenticateOptions({})
+      if (optionsRes.status !== 200) {
+        throw new Error('failed to start passkey ceremony')
+      }
+      const credential = await startAuthentication({
+        // Opaque per the contract (`unknown`) -- the browser-generated options object passes
+        // through untouched between the server and `@simplewebauthn/browser`.
+        optionsJSON: optionsRes.data.public_key as Parameters<
+          typeof startAuthentication
+        >[0]['optionsJSON'],
+      })
+      const verifyRes = await webauthnAuthenticateVerify({
+        challenge_id: optionsRes.data.challenge_id,
+        credential,
+      })
+      if (verifyRes.status !== 200) {
+        throw new Error('passkey verification failed')
+      }
+      await auth.completeMfaChallenge()
+    } catch {
+      setError('Passkey verification failed or was cancelled.')
+    } finally {
+      setWebauthnPending(false)
+    }
+  }
+
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-background px-6 py-12">
+      <div className="w-full max-w-[360px]">
+        <div className="mb-8 flex items-center gap-2.5">
+          <img src="/logo.svg" alt="Manifold logo" className="h-8 w-8" />
+          <span className="text-lg font-semibold tracking-tight text-foreground">Manifold</span>
+        </div>
+        <div className="mb-6">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+            Two-factor verification
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {mode === 'totp'
+              ? 'Enter the 6-digit code from your authenticator app.'
+              : 'Enter one of your recovery codes.'}
+          </p>
+        </div>
+        <form onSubmit={onSubmit} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="mfa-code">{mode === 'totp' ? 'Authentication code' : 'Recovery code'}</Label>
+            <Input
+              id="mfa-code"
+              autoComplete="one-time-code"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              placeholder={mode === 'totp' ? '123456' : 'xxxx-xxxx-xxxx-xxxx'}
+            />
+          </div>
+          {error ? <p className="text-sm text-destructive">{error}</p> : null}
+          <Button type="submit" size="lg" className="mt-1 w-full" disabled={submitting || code.length === 0}>
+            {submitting ? 'Verifying…' : 'Verify'}
+          </Button>
+        </form>
+        <div className="mt-4 flex flex-col gap-2 text-sm">
+          <button
+            type="button"
+            className="text-left text-muted-foreground underline-offset-2 hover:underline"
+            onClick={() => {
+              setMode(mode === 'totp' ? 'recovery' : 'totp')
+              setCode('')
+              setError(null)
+            }}
+          >
+            {mode === 'totp' ? 'Use a recovery code instead' : 'Use an authenticator code instead'}
+          </button>
+          {methods.includes('webauthn') && (
+            <button
+              type="button"
+              className="text-left text-muted-foreground underline-offset-2 hover:underline"
+              onClick={() => void onUsePasskey()}
+              disabled={webauthnPending}
+            >
+              {webauthnPending ? 'Waiting for passkey…' : 'Use a passkey instead'}
+            </button>
+          )}
+          <button
+            type="button"
+            className="text-left text-muted-foreground underline-offset-2 hover:underline"
+            onClick={() => auth.cancelMfaChallenge()}
+          >
+            Back to sign in
+          </button>
+        </div>
+      </div>
     </div>
   )
 }

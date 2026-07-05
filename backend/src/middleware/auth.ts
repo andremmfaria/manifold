@@ -87,6 +87,14 @@ function route(method: string, pathTemplate: string): RoutePattern {
  *   - `POST /api/v1/auth/accept-invite`        (Phase I.12, plan §9 item 12 -- the invitee has no
  *     session/cookie at all yet, by construction; this is the one route an anonymous prospective
  *     user can call)
+ *   - `POST /api/v1/auth/2fa/verify`                     (Phase I.4 -- 2nd-factor TOTP completion;
+ *     the caller holds only the short-TTL `mfa_token`, never a full session, at this point)
+ *   - `POST /api/v1/auth/2fa/recovery`                   (Phase I.4 -- 2nd-factor recovery-code
+ *     completion, same partial-auth state as above)
+ *   - `POST /api/v1/auth/webauthn/authenticate/options`  (Phase I.4 -- WebAuthn assertion options,
+ *     both the 2nd-factor AND the passwordless/discoverable paths run before any session exists)
+ *   - `POST /api/v1/auth/webauthn/authenticate/verify`    (Phase I.4 -- WebAuthn assertion verify,
+ *     same as above; on success this is one of the 4 places a full session gets minted)
  * Exported so a test can assert this array's exact length/shape (repo-grep-equivalent check per
  * the plan's acceptance criterion) instead of only testing behavior.
  */
@@ -98,6 +106,10 @@ export const PUBLIC_ROUTES: readonly RoutePattern[] = [
   route("POST", "/api/v1/email/webhooks/{provider}"),
   route("GET", "/health"),
   route("POST", "/api/v1/auth/accept-invite"),
+  route("POST", "/api/v1/auth/2fa/verify"),
+  route("POST", "/api/v1/auth/2fa/recovery"),
+  route("POST", "/api/v1/auth/webauthn/authenticate/options"),
+  route("POST", "/api/v1/auth/webauthn/authenticate/verify"),
 ];
 
 /**

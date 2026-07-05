@@ -70,6 +70,26 @@ model UnprocessableEntityError {
   detail: ErrorDetail | ValidationIssue[];
 }
 
+/** Phase I.4 (`.plans/redesign/passkeys-2fa-design.md` §3): the shared MFA-failure throttle's
+ * lockout response -- 5 consecutive TOTP/recovery-code/WebAuthn failures locks the account's
+ * 2nd-factor verification for 15 minutes. */
+@error
+model TooManyRequestsError {
+  @statusCode statusCode: 429;
+  detail: ErrorDetail;
+}
+
+/** Phase I.4 (`.plans/redesign/passkeys-2fa-design.md` §6): returned by every WebAuthn/passkey
+ * endpoint when `WEBAUTHN_RP_ID`/`WEBAUTHN_RP_ORIGINS` are unset -- fail-closed, not a derived
+ * default (deriving the RP id from the request's `Host` header would let a request choose its
+ * own WebAuthn trust anchor). TOTP/recovery-code endpoints are unaffected -- they work with zero
+ * configuration. */
+@error
+model ServiceUnavailableError {
+  @statusCode statusCode: 503;
+  detail: ErrorDetail;
+}
+
 /** Reusable error union for any endpoint gated by `get_current_user` (401 no/invalid token,
  * 403 `must_change_password` gate) or `require_superadmin` (401 + 403 wrong role) — both
  * dependencies in the Python app produce the same two status codes. */

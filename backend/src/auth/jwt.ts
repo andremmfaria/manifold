@@ -54,3 +54,42 @@ export async function issueAccessToken(
     .setExpirationTime(now + expiresInSeconds)
     .sign(jwtKey);
 }
+
+/**
+ * Phase I.4 (`.plans/redesign/passkeys-2fa-design.md` §3/§8.2): the partial-auth token issued
+ * after password verification when `is2faEnabled` is true, in place of a real session. Signed
+ * with `mfaTokenSigningKey` (a DIFFERENT HKDF-derived key from `jwtSigningKey`) so it structurally
+ * cannot be presented as an access token (and vice versa) -- `verifyMfaToken`/`verifyAccessToken`
+ * each reject the other's tokens even before looking at claim shape, since `jose.jwtVerify` fails
+ * closed on a signature mismatch. Stateless by design (orchestrator decision §8.2: no jti/replay
+ * store) -- the 300s TTL alone bounds the exposure window; the httponly, `SameSite=strict`,
+ * `path=/api/v1/auth` cookie it travels in is the other half of that call's risk acceptance.
+ */
+export interface MfaTokenClaims {
+  sub: string;
+  stage: "mfa";
+  methods: string[];
+  exp: number;
+  [key: string]: unknown;
+}
+
+const MFA_TOKEN_TTL_SECONDS = 300;
+
+export async function issueMfaToken(
+  claims: { sub: string; methods: string[] },
+  mfaKey: Buffer,
+): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  return new SignJWT({ sub: claims.sub, stage: "mfa", methods: claims.methods })
+    .setProtectedHeader({ alg: "HS256" })
+    .setExpirationTime(now + MFA_TOKEN_TTL_SECONDS)
+    .sign(mfaKey);
+}
+
+/** Throws on any failure (bad signature -- including a real access token presented here, since
+ *  it was signed with a different key -- expired, or malformed), same blanket-reject convention
+ *  as `verifyAccessToken`. */
+export async function verifyMfaToken(token: string, mfaKey: Buffer): Promise<MfaTokenClaims> {
+  const { payload } = await jwtVerify(token, mfaKey, { algorithms: ["HS256"] });
+  return payload as unknown as MfaTokenClaims;
+}

@@ -80,4 +80,17 @@ interface Admin {
     @query("to") to_date?: string,
     @query limit?: int32
   ): AuditLogEntry[] | AuthErrors;
+
+  /** Phase I.4 (`.plans/redesign/passkeys-2fa-design.md` §3): deletes all 5 2FA row types
+   * (TOTP, WebAuthn credentials, recovery codes, in-flight challenges, throttle) for the target
+   * user -- DEK-free deletes, the superadmin never reads the TOTP secret or any credential.
+   * Idempotent (a user with no 2FA enrolled at all returns 204, not 404). Audit-logged (Phase
+   * I.6's `recordAuditEvent`) -- resetting someone else's 2nd factor is exactly the kind of
+   * security-sensitive admin action that log exists for. */
+  @delete
+  @route("/users/{user_id}/2fa")
+  @operationId("adminResetTwoFactor")
+  adminResetTwoFactor(@path user_id: string): {
+    @statusCode statusCode: 204;
+  } | AuthErrors;
 }
