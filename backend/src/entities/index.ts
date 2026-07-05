@@ -9,6 +9,7 @@ export * from "./events.js";
 export * from "./oauth.js";
 export * from "./alarms.js";
 export * from "./instance.js";
+export * from "./preferences.js";
 
 import { AccountAccess, RefreshToken, User, UserSession } from "./users.js";
 import {
@@ -41,11 +42,16 @@ import {
   InstanceEmailSettings,
   InstanceSessionSettings,
 } from "./instance.js";
+import { UserPreferences } from "./preferences.js";
 
 /**
- * Every alembic-head table this port models (32 of 32 -- `alembic_version` is the one
- * deliberately unmodeled table, per DRIFT D / docs/schema-baseline.md). Passed to
- * `MikroORM.init({ entities: ALL_ENTITIES })` and to `scripts/schema-diff.ts`.
+ * The 32 alembic-head tables this port originally modeled (`alembic_version` deliberately
+ * unmodeled, per DRIFT D / docs/schema-baseline.md), PLUS net-new Node-only tables added by
+ * Phase I (plan §9) items with no Python/alembic counterpart at all -- each such addition is
+ * flagged in its own entity file's doc comment (e.g. `preferences.ts`'s `UserPreferences`, Phase
+ * I.2). Passed to `MikroORM.init({ entities: ALL_ENTITIES })` and to `scripts/schema-diff.ts`
+ * (whose target-schema comparison naturally now includes these too -- see Phase I.5's own
+ * migration-tooling doc comments for why that is the CORRECT behavior, not schema drift).
  */
 export const ALL_ENTITIES = [
   User,
@@ -80,4 +86,5 @@ export const ALL_ENTITIES = [
   EmailSuppression,
   EmailWebhookEvent,
   InstanceSessionSettings,
+  UserPreferences,
 ] as const;

@@ -24,6 +24,7 @@ import "./models/admin.tsp";
 import "./models/email-settings.tsp";
 import "./models/session-settings.tsp";
 import "./models/email-webhooks.tsp";
+import "./models/user-preferences.tsp";
 
 import "./routes/health.tsp";
 import "./routes/auth.tsp";
@@ -48,6 +49,7 @@ import "./routes/admin.tsp";
 import "./routes/email-settings.tsp";
 import "./routes/session-settings.tsp";
 import "./routes/email-webhooks.tsp";
+import "./routes/user-preferences.tsp";
 
 using TypeSpec.Http;
 
