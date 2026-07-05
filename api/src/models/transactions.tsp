@@ -29,4 +29,10 @@ model Transaction {
   recurrence_profile_id?: string;
   created_at: utcDateTime;
   updated_at?: utcDateTime;
+  /** Item 2b (plan §9 OPEN ITEMS, Phase G finding): the raw provider payload backing this
+   * transaction -- a real backend-node entity column (`entities/transactions.ts::rawPayload`)
+   * that was never exposed by the contract until now. Powers the transaction-detail expandable
+   * row (`frontend/src/features/transactions/TransactionTable.tsx`). Shape varies per provider,
+   * same "opaque passthrough" convention as `EmailWebhookPayload`. */
+  raw_payload?: Record<unknown>;
 }

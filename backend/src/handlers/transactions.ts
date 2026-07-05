@@ -64,6 +64,9 @@ function serializeTransaction(item: Transaction, account: Account | null) {
     recurrence_profile_id: item.recurrenceProfile?.id ?? undefined,
     created_at: item.createdAt.toISOString(),
     updated_at: item.updatedAt.toISOString(),
+    // Item 2b (plan §9 OPEN ITEMS): now exposed -- decrypted here (this runs inside
+    // `queryPerOwner`'s per-owner DEK context, same as every other encrypted field above).
+    raw_payload: (item.rawPayload as Record<string, unknown> | null | undefined) ?? undefined,
   };
 }
 

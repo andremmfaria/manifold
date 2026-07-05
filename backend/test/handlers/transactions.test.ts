@@ -56,6 +56,7 @@ interface SeedTxnOpts {
   merchantName?: string;
   transactionDate?: string;
   createdAt?: Date;
+  rawPayload?: unknown;
 }
 
 async function seedTransaction(
@@ -76,6 +77,7 @@ async function seedTransaction(
       merchantName: opts.merchantName,
       transactionDate: opts.transactionDate,
       amount: "10.00",
+      rawPayload: opts.rawPayload,
     } as never);
     await ownerEm.flush();
     if (opts.createdAt) {
@@ -257,6 +259,42 @@ test("listTransactions: R-b date-range (from/to) filters against transaction_dat
     const body = res.body as { description?: string }[];
     assert.equal(body.length, 1);
     assert.equal(body[0]!.description, "June");
+  } finally {
+    await orm.close();
+  }
+});
+
+test("listTransactions: raw_payload (item 2b) round-trips the decrypted provider payload verbatim, and is absent when never set", async () => {
+  const orm = await makeOrm();
+  try {
+    const user = await makeUser(orm, {
+      username: "txrawpayload",
+      password: "txrawpayload-password-1",
+    });
+    const account = await seedAccount(orm, user);
+    await seedTransaction(orm, user, account, {
+      description: "With payload",
+      rawPayload: { provider: "json", transaction_id: "abc123", nested: { ok: true } },
+    });
+    await seedTransaction(orm, user, account, { description: "No payload" });
+
+    const app = buildApp(orm);
+    const cookies = await login(app, "txrawpayload", "txrawpayload-password-1");
+    const res = await request(app, {
+      method: "GET",
+      path: "/api/v1/transactions",
+      cookies,
+    });
+    assert.equal(res.status, 200);
+    const body = res.body as { description?: string; raw_payload?: unknown }[];
+    const withPayload = body.find((t) => t.description === "With payload");
+    const withoutPayload = body.find((t) => t.description === "No payload");
+    assert.deepEqual(withPayload?.raw_payload, {
+      provider: "json",
+      transaction_id: "abc123",
+      nested: { ok: true },
+    });
+    assert.equal(withoutPayload?.raw_payload, undefined);
   } finally {
     await orm.close();
   }

@@ -126,12 +126,10 @@ function buildColumns(expandedId: string | null): ColumnDef<Transaction, unknown
  * `DataTable` component, so "expand" surfaces a details panel below the table for whichever
  * transaction was last clicked, rather than literally nesting a row underneath it).
  *
- * NOTE: the comp calls for a `raw_payload` field here, but that column exists on the
- * backend `Transaction` entity (`entities/transactions.ts`) and is NOT exposed by the
- * current TypeSpec contract (`api/dist/openapi.json` has no such field on `Transaction`).
- * Exposing it needs a contract change (api/src/*.tsp) plus a backend handler change to
- * serialize it — both out of Phase G's frontend-re-point scope. This panel shows every field
- * the contract DOES expose instead of silently omitting the affordance.
+ * `raw_payload` (item 2b, plan §9 OPEN ITEMS): now exposed by the contract + handler
+ * (`api/src/models/transactions.tsp`, `backend/src/handlers/transactions.ts`) -- rendered here
+ * as pretty-printed JSON, the same "opaque passthrough" treatment as any other provider-shaped
+ * blob this app displays verbatim rather than trying to interpret.
  */
 function TransactionDetails({ tx }: { tx: Transaction }) {
   const fields: [string, string][] = [
@@ -154,9 +152,16 @@ function TransactionDetails({ tx }: { tx: Transaction }) {
           </div>
         ))}
       </dl>
-      <p className="mt-3 text-xs text-muted-foreground">
-        Raw provider payload isn't exposed by the API contract yet.
-      </p>
+      <div className="mt-3">
+        <p className="text-xs text-muted-foreground">Raw provider payload</p>
+        {tx.raw_payload ? (
+          <pre className="mt-1 max-h-64 overflow-auto rounded-md bg-background p-2 text-xs text-foreground">
+            {JSON.stringify(tx.raw_payload, null, 2)}
+          </pre>
+        ) : (
+          <p className="mt-1 text-xs text-muted-foreground">None recorded for this transaction.</p>
+        )}
+      </div>
     </div>
   )
 }
