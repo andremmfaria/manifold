@@ -37,6 +37,14 @@ export class TrueLayerProvider extends DefaultProvider {
   auth = buildTrueLayerAuth(trueLayerSettingsFromEnv());
   private readonly sandbox = trueLayerSettingsFromEnv().sandbox;
 
+  /** Phase I.10: configured only if BOTH client id and secret are actually set -- matches
+   *  `auth.ts::trueLayerSettingsFromEnv`'s own `?? ""` fallback (an unset env var reads back as
+   *  an empty string, not `undefined`, so this checks for non-empty rather than presence). */
+  override isConfigured(): boolean {
+    const settings = trueLayerSettingsFromEnv();
+    return settings.clientId !== "" && settings.clientSecret !== "";
+  }
+
   private async client(context: ProviderConnectionContext): Promise<TrueLayerClient> {
     const credentials = await this.refreshIfNeeded(context);
     const accessToken = String(credentials.access_token ?? "");

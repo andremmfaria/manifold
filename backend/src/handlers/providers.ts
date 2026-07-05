@@ -55,6 +55,7 @@ export function createProvidersHandlers(deps: HandlerDeps): { routes: HandlerRou
           supports_direct_debits: provider.supportsDirectDebits,
           supports_cards: provider.supportsCards,
           supports_standing_orders: provider.supportsStandingOrders,
+          configured: provider.isConfigured(),
         };
       });
       res.status(200).json(items);

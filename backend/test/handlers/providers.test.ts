@@ -26,11 +26,41 @@ test("listProviders: returns the json + truelayer provider metadata", async () =
 
     const res = await request(app, { method: "GET", path: "/api/v1/providers", cookies });
     assert.equal(res.status, 200);
-    const items = res.body as { provider_type: string; auth_kind: string }[];
+    const items = res.body as { provider_type: string; auth_kind: string; configured: boolean }[];
     const byType = Object.fromEntries(items.map((i) => [i.provider_type, i]));
     assert.equal(byType.json?.auth_kind, "file");
     assert.equal(byType.truelayer?.auth_kind, "oauth");
+    // Phase I.10: json has nothing external to configure -- always true. truelayer needs
+    // TRUELAYER_CLIENT_ID/SECRET, neither set in this test env -- false.
+    assert.equal(byType.json?.configured, true);
+    assert.equal(byType.truelayer?.configured, false);
   } finally {
+    await orm.close();
+  }
+});
+
+test("listProviders (Phase I.10): truelayer.configured flips to true once both env vars are set", async () => {
+  const orm = await makeOrm();
+  const prevClientId = process.env.TRUELAYER_CLIENT_ID;
+  const prevClientSecret = process.env.TRUELAYER_CLIENT_SECRET;
+  try {
+    process.env.TRUELAYER_CLIENT_ID = "test-client-id";
+    process.env.TRUELAYER_CLIENT_SECRET = "test-client-secret";
+
+    await makeUser(orm, { username: "provuser2", password: "provuser2-password-1" });
+    const app = buildApp(orm);
+    const cookies = await login(app, "provuser2", "provuser2-password-1");
+
+    const res = await request(app, { method: "GET", path: "/api/v1/providers", cookies });
+    assert.equal(res.status, 200);
+    const items = res.body as { provider_type: string; configured: boolean }[];
+    const byType = Object.fromEntries(items.map((i) => [i.provider_type, i]));
+    assert.equal(byType.truelayer?.configured, true);
+  } finally {
+    if (prevClientId === undefined) delete process.env.TRUELAYER_CLIENT_ID;
+    else process.env.TRUELAYER_CLIENT_ID = prevClientId;
+    if (prevClientSecret === undefined) delete process.env.TRUELAYER_CLIENT_SECRET;
+    else process.env.TRUELAYER_CLIENT_SECRET = prevClientSecret;
     await orm.close();
   }
 });

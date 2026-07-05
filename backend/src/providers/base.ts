@@ -28,6 +28,14 @@ export interface Provider {
   readonly supportsStandingOrders: boolean;
   auth: BaseProviderAuth;
 
+  /** Phase I.10 (plan §9 item 10): whether this provider's own required config (credentials,
+   *  API keys, etc.) is actually present -- distinct from `authKind`, which just says WHAT KIND
+   *  of auth a provider uses, not whether it's usably configured right now. No Python
+   *  counterpart (verified: `providers.py::list_providers` never checked this) -- default `true`
+   *  for providers with nothing external to configure (e.g. JSON's file-based import); only
+   *  `TrueLayerProvider` overrides this to check its own env-sourced client id/secret. */
+  isConfigured(): boolean;
+
   getAuthUrl(context: ProviderConnectionContext): Promise<string | null>;
   exchangeCode(
     context: ProviderConnectionContext,
@@ -66,6 +74,10 @@ export abstract class DefaultProvider implements Provider {
   readonly supportsCards: boolean = false;
   readonly supportsStandingOrders: boolean = false;
   abstract auth: BaseProviderAuth;
+
+  isConfigured(): boolean {
+    return true;
+  }
 
   async getAuthUrl(context: ProviderConnectionContext): Promise<string | null> {
     return this.auth.getAuthUrl(context);
