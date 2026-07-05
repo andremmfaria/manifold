@@ -1,6 +1,6 @@
 /**
  * Shared route-registration convention for every Phase F1 handler module
- * (`backend-node/src/handlers/<resource-group>.ts`). Each module exports a `routes: HandlerRoute[]`
+ * (`backend/src/handlers/<resource-group>.ts`). Each module exports a `routes: HandlerRoute[]`
  * array instead of mounting itself on an `Express` app directly -- `app.ts` is the single place
  * that knows the final mount order (openapi-validator -> auth middleware -> routes -> error
  * handlers), so handler modules stay agnostic of app assembly and are trivially unit-testable in

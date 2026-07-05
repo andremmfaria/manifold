@@ -54,7 +54,7 @@ function TransactionsPage() {
   const debouncedSearch = useDebounced(search, 300)
 
   // R-b (plan §8 Phase D / Phase G task 4): account_id/status/currency/search/from/to are now
-  // ALL real server-side filters (see backend-node/src/handlers/transactions.ts) -- pushed down
+  // ALL real server-side filters (see backend/src/handlers/transactions.ts) -- pushed down
   // instead of the old client-side post-filter over an unfiltered fetch.
   const { data: transactions = [] } = useTransactions({
     account_id: accountId || undefined,

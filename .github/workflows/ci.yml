@@ -1,13 +1,14 @@
 name: Monorepo CI
-# Covers the Node/TypeSpec monorepo scaffolding (api/, backend-node/, frontend/'s workspace
-# pieces) added in migration plan Phase A. The existing per-package workflows
-# (backend-ci.yml for the Python backend/, frontend-ci.yml, docker-build.yml, release.yml) are
-# unaffected and keep running independently — this workflow is additive, not a replacement.
+# Covers the Node/TypeSpec monorepo scaffolding (api/, backend/, frontend/'s workspace
+# pieces). Phase H renamed backend-node/ -> backend/ and the retired Python implementation
+# backend/ -> backend-python-legacy/; the existing per-package workflows (backend-ci.yml,
+# frontend-ci.yml, docker-build.yml, release.yml) are unaffected and keep running
+# independently — this workflow is additive, not a replacement.
 on:
   push:
     paths:
       - "api/**"
-      - "backend-node/**"
+      - "backend/**"
       - "frontend/**"
       - "package.json"
       - "package-lock.json"
@@ -16,7 +17,7 @@ on:
   pull_request:
     paths:
       - "api/**"
-      - "backend-node/**"
+      - "backend/**"
       - "frontend/**"
       - "package.json"
       - "package-lock.json"
@@ -38,21 +39,21 @@ jobs:
       # Phase B crypto-parity gate (migration plan §8 Phase B / ADR §7 item 4 "FIRST TASK"):
       # highest-risk check in the whole backend rewrite — if Node's HKDF/AES-GCM/argon2/JWT/
       # HMAC vectors ever diverge from the Python-generated fixture
-      # (backend-node/test/crypto-parity/vectors.json), every derived key (JWT signing, DEK
+      # (backend/test/crypto-parity/vectors.json), every derived key (JWT signing, DEK
       # master, fingerprint, txn dedup/content HMACs) is wrong. Runs before the build step and
       # before any other backend test so a regression here fails fast and blocks Phase C-F PRs.
       - name: Crypto parity gate (Phase B)
-        run: npm run test:crypto-parity --workspace=backend-node
+        run: npm run test:crypto-parity --workspace=backend
 
       - run: npx turbo build
 
       # Phase C: entities/custom-Type/upsert code must typecheck outside the `src`-only build
       # (scripts/ and test/ aren't part of tsconfig.json's rootDir-constrained build output).
       - name: Typecheck (Phase C, incl. scripts/ and test/)
-        run: npm run typecheck --workspace=backend-node
+        run: npm run typecheck --workspace=backend
 
       - name: Backend tests
-        run: npm test --workspace=backend-node
+        run: npm test --workspace=backend
 
       # Contract-drift guard: the OpenAPI spec and every generated/ directory are build
       # artifacts (gitignored, see .gitignore) — if `turbo build` just produced a diff against
@@ -64,7 +65,7 @@ jobs:
           set -euo pipefail
           DRIFT_PATHS=(
             "api/dist"
-            "backend-node/src/generated"
+            "backend/src/generated"
             "frontend/src/generated"
           )
           STATUS="$(git status --porcelain -- "${DRIFT_PATHS[@]}")"
@@ -77,10 +78,11 @@ jobs:
   schema-diff:
     # Phase C task 5 (migration plan §8): information_schema-normalized semantic diff, alembic
     # head vs MikroORM SchemaGenerator, across all 3 dialects. Ground truth is built by running
-    # the REAL Python alembic migrations from backend/ (read-only, never modified) against fresh
-    # SQLite/Postgres/MariaDB instances -- the service-container credentials and `uv` setup below
-    # intentionally mirror backend-ci.yml's so this job builds the exact same alembic-head shape
-    # that Python's own CI verifies migrations against.
+    # the REAL Python alembic migrations from backend-python-legacy/ (read-only, never modified,
+    # retained per Phase H §7 for exactly this kind of use) against fresh SQLite/Postgres/MariaDB
+    # instances -- the service-container credentials and `uv` setup below intentionally mirror
+    # backend-ci.yml's so this job builds the exact same alembic-head shape that Python's own CI
+    # verified migrations against pre-cutover.
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -125,39 +127,39 @@ jobs:
           version: "latest"
 
       - name: Build alembic-head SQLite (fresh file)
-        working-directory: backend
+        working-directory: backend-python-legacy
         run: uv sync --extra all-backends && uv run alembic upgrade head
         env:
-          DATABASE_URL: "sqlite+aiosqlite:///${{ github.workspace }}/backend/.ci-alembic-head.db"
+          DATABASE_URL: "sqlite+aiosqlite:///${{ github.workspace }}/backend-python-legacy/.ci-alembic-head.db"
           SECRET_KEY: test-secret-key
 
       - name: Build alembic-head PostgreSQL
-        working-directory: backend
+        working-directory: backend-python-legacy
         run: uv run alembic upgrade head
         env:
           DATABASE_URL: "postgresql+asyncpg://manifold:manifold@localhost:5432/manifold_schema_diff"
           SECRET_KEY: test-secret-key
 
       - name: Build alembic-head MariaDB
-        working-directory: backend
+        working-directory: backend-python-legacy
         run: uv run alembic upgrade head
         env:
           DATABASE_URL: "mysql+asyncmy://manifold:manifold@127.0.0.1:3306/manifold_schema_diff"
           SECRET_KEY: test-secret-key
 
       - name: schema-diff.ts (all 3 dialects, strict zero-semantic-difference)
-        working-directory: backend-node
+        working-directory: backend
         run: node --import tsx scripts/schema-diff.ts
         env:
-          SCHEMA_DIFF_SQLITE_PATH: "${{ github.workspace }}/backend/.ci-alembic-head.db"
+          SCHEMA_DIFF_SQLITE_PATH: "${{ github.workspace }}/backend-python-legacy/.ci-alembic-head.db"
           SCHEMA_DIFF_POSTGRES_URL: "postgresql://manifold:manifold@localhost:5432/manifold_schema_diff"
           SCHEMA_DIFF_MARIADB_URL: "mariadb://manifold:manifold@127.0.0.1:3306/manifold_schema_diff"
 
-      # Same env vars re-run the full backend-node test suite so the PG/MariaDB-gated tests in
+      # Same env vars re-run the full backend test suite so the PG/MariaDB-gated tests in
       # test/schema/*.test.ts (timezone round-trip; upsert/golden cases stay SQLite-only) also
       # exercise real containers here, in addition to the SQLite-only run in the `build` job.
       - name: Backend tests against real Postgres/MariaDB containers
-        working-directory: backend-node
+        working-directory: backend
         run: npm test
         env:
           SCHEMA_DIFF_POSTGRES_URL: "postgresql://manifold:manifold@localhost:5432/manifold_schema_diff"

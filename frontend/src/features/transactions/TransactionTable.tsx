@@ -127,9 +127,9 @@ function buildColumns(expandedId: string | null): ColumnDef<Transaction, unknown
  * transaction was last clicked, rather than literally nesting a row underneath it).
  *
  * NOTE: the comp calls for a `raw_payload` field here, but that column exists on the
- * backend-node `Transaction` entity (`entities/transactions.ts`) and is NOT exposed by the
+ * backend `Transaction` entity (`entities/transactions.ts`) and is NOT exposed by the
  * current TypeSpec contract (`api/dist/openapi.json` has no such field on `Transaction`).
- * Exposing it needs a contract change (api/src/*.tsp) plus a backend-node handler change to
+ * Exposing it needs a contract change (api/src/*.tsp) plus a backend handler change to
  * serialize it — both out of Phase G's frontend-re-point scope. This panel shows every field
  * the contract DOES expose instead of silently omitting the affordance.
  */

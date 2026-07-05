@@ -10,7 +10,7 @@ import { notifyMustChangePasswordDetected } from './must-change-password-bus'
  *
  * `credentials: 'include'` is mandatory on every request (Phase G task 2 acceptance): the
  * httponly session cookie set by Phase F2 auth flows must be sent for cookie-gated endpoints to
- * work, and must be sendable cross-origin once the frontend and backend-node are no longer
+ * work, and must be sendable cross-origin once the frontend and backend are no longer
  * necessarily same-origin post-cutover (Phase H). It is applied last (after `...options`) so a
  * caller can never accidentally weaken it.
  *

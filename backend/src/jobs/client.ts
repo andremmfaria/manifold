@@ -1,5 +1,5 @@
 /**
- * Typed enqueue interface for the BullMQ jobs client (Phase F2.4, `backend-node/src/jobs/`). Per
+ * Typed enqueue interface for the BullMQ jobs client (Phase F2.4, `backend/src/jobs/`). Per
  * the plan's C-6/C-1 wiring rule: "HTTP handlers and the evaluator do not talk to BullMQ
  * directly" -- they enqueue through this typed client instead. `dispatchAlarmNotifications`'s
  * shape is unchanged from the Phase E stub (the alarm evaluator and its tests already depend on

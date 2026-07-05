@@ -37,7 +37,7 @@ Manifold uses a layered architecture to ensure modularity and ease of extension:
 4. **Provider Layer**: Pluggable adapters (TrueLayer, JSON) that translate external data into the Manifold canonical model.
 5. **Background Jobs**: Taskiq-powered worker system using Redis for job orchestration (syncing, alarm evaluation, recurrence detection).
 6. **Persistence**: A dialect-agnostic SQL layer supporting SQLite, PostgreSQL, and MariaDB.
-7. **Email Subsystem**: A transport-agnostic email layer (`backend/src/manifold/email/`) with adapter implementations for SMTP, SES, Brevo, Mailgun, Postmark, and Resend. Handles suppression and inbound bounce/complaint webhooks.
+7. **Email Subsystem**: A transport-agnostic email layer (`backend/src/email/`) with adapter implementations for SMTP, SES, Brevo, Mailgun, Postmark, and Resend. Handles suppression and inbound bounce/complaint webhooks.
 
 ```text
   [Browser] <──> [Nginx/Frontend] <──> [FastAPI Backend] <──> [SQL Database]
@@ -74,25 +74,39 @@ Manifold uses a layered architecture to ensure modularity and ease of extension:
 3. **Set Admin Credentials**:
    Edit `.env` and set `ADMIN_USERNAME` and `ADMIN_PASSWORD`. These are used to bootstrap the first superadmin user.
 
-4. **Start the stack**:
+4. **Initialize Database** (fresh installs only):
+   The stack's `migrate` service *verifies* the DB schema, it does not apply migrations —
+   Phase H's cutover made no schema changes (ADR #5), so schema application is still Alembic's
+   job via the retained legacy backend until real MikroORM migrations land post-cutover
+   (`.plans/redesign/` Phase I). On a brand new database, apply the schema once via
+   `backend-python-legacy/`'s own image before starting the stack — otherwise the `migrate`
+   service below has nothing to verify against and the stack won't come up:
+
+   ```bash
+   docker build -t manifold-legacy-migrate ./backend-python-legacy
+   docker run --rm -v manifold_manifold-data:/app/data --env-file .env manifold-legacy-migrate \
+     uv run alembic upgrade head
+   ```
+
+   (Already have a `manifold-data` volume from a previous deployment? Skip this step — its
+   schema is already there.)
+
+5. **Start the stack**:
 
    ```bash
    docker compose up -d
    ```
 
-5. **Initialize Database**:
-   The system runs migrations automatically on startup, but you can verify with:
-
-   ```bash
-   docker compose exec backend uv run alembic upgrade head
-   ```
+   The `migrate` service verifies the schema the step above applied and fails loudly if
+   anything doesn't match, before `backend`/`manifold-tasker` are allowed to start.
 
 6. **Access the App**:
    Open `http://localhost:3000` in your browser. Log in with the admin credentials set in step 3.
 
 ### Local Development (without Docker)
 
-For local development, you need Python 3.12+, Node.js 20+, and a running Redis instance.
+For local development, you need Node.js 20+ and a running Redis instance (Python 3.12+ only if
+you're also working on the retained `backend-python-legacy/` during the Phase H burn-in window).
 
 1. **Install dependencies**:
 
@@ -115,7 +129,7 @@ For local development, you need Python 3.12+, Node.js 20+, and a running Redis i
 4. **Run Worker**:
 
    ```bash
-   cd backend && uv run taskiq worker manifold.tasks.broker:broker manifold.tasks
+   make dev-worker
    ```
 
 ## Configuration
@@ -151,7 +165,7 @@ A generic "push" or "pull" provider for manual data or custom integrations.
 
 ### Adding a Provider
 
-New providers can be added by implementing the `BaseProvider` interface in `backend/src/manifold/providers/base.py`. See [`docs/providers.md`](docs/providers.md) for details.
+New providers can be added by implementing the `BaseProvider` interface in `backend/src/providers/base.ts`. See [`docs/providers.md`](docs/providers.md) for details.
 
 Once a provider is connected, accounts it returns are automatically matched against existing identities from other connections. See [`docs/account-identity.md`](docs/account-identity.md) for how cross-connection grouping works.
 
@@ -318,17 +332,18 @@ If you want to contribute to Manifold's core, we recommend using the provided `d
 1. **Initialize**: `make setup`
 2. **Start Dev Stack**: `make docker-up-dev`
 3. **Frontend Live-Reload**: The frontend is served via Vite at `http://localhost:5173` with a proxy to the backend.
-4. **Backend Hot-Reload**: Uvicorn monitors `backend/src` for changes and restarts the API server automatically.
+4. **Backend Hot-Reload**: `tsx watch` monitors `backend/src` for changes and restarts the API server automatically.
 
 See `CONTRIBUTING.md` for our full development guide and coding standards.
 
-## Node Monorepo (Migration in Progress)
+## Node Monorepo
 
-Manifold is being incrementally migrated from the Python/FastAPI `backend/` to a Node/TypeScript
-backend, contract-first via [TypeSpec](https://typespec.io). During the migration, both backends
-exist side by side: `backend/` (Python, live, unchanged) keeps serving the app at `/api/v1/*`,
-while the new Node backend is built in parallel at `backend-node/`. Nothing here replaces
-anything in `backend/` yet — see `.plans/redesign/` for the full migration plan.
+Manifold's backend was migrated from Python/FastAPI to Node/TypeScript, contract-first via
+[TypeSpec](https://typespec.io) — see `.plans/redesign/` for the full migration plan and its
+`EXECUTION STATUS` section for phase-by-phase history. As of the Phase H infra cutover, `backend/`
+is the live Node/Express service; the retired Python implementation is kept at
+`backend-python-legacy/` for the post-cutover burn-in window only (see `BURN-IN.md`) and is deleted
+once that window passes with no regressions.
 
 ### Layout
 
@@ -342,124 +357,66 @@ api/            @manifold/api — the TypeSpec contract source. No runtime deps;
   tspconfig.yaml      emitter config (OpenAPI 3.1 -> dist/openapi.json)
   dist/openapi.json   BUILD OUTPUT — gitignored, never hand-edited
 
-backend-node/   @manifold/backend-node — Express service. Depends on @manifold/api (workspace
-                dependency) for the compiled OpenAPI document, which drives both request
-                validation (express-openapi-validator) and the generated TS types the handlers
-                are written against.
+backend/        @manifold/backend-node — the live Express service. Depends on @manifold/api
+                (workspace dependency) for the compiled OpenAPI document, which drives both
+                request validation (express-openapi-validator) and the generated TS types the
+                handlers are written against.
   src/generated/api-types.d.ts   BUILD OUTPUT (openapi-typescript) — gitignored
   src/handlers/                  route handlers, typed via the generated types
-  src/store/                     seed-phase in-memory store
+  src/domain/                    business logic (sync engine, alarms, users, recurrence, ...)
+  src/jobs/                      BullMQ worker/scheduler (manifold-tasker entrypoint)
 
-frontend/       Existing React/Vite app (untouched structurally this phase). Additive-only
-                pieces for this phase:
+backend-python-legacy/   Retired Python/FastAPI implementation, kept only for the Phase H
+                burn-in window (see BURN-IN.md) and rollback capability. Not built or deployed
+                once the burn-in checklist passes and this directory is deleted.
+
+frontend/       React/Vite app. Talks to `backend/` via generated react-query hooks:
   orval.config.ts        orval config: OpenAPI -> react-query hooks
   src/generated/          BUILD OUTPUT (orval) — gitignored
-  src/lib/seed-api-fetch.ts   custom fetch mutator used by the generated hooks
-  src/routes/seed-demo.tsx    demo page at /seed-demo — proves the pipeline end to end
+  src/lib/api-fetch.ts    custom fetch mutator used by the generated hooks (credentials:'include')
 ```
 
 ### The flow: TypeSpec -> OpenAPI -> generators
 
 1. `api/src/*.tsp` is compiled by the TypeSpec compiler (`tsp compile`) into a single OpenAPI 3.1
    document at `api/dist/openapi.json`. This is the one source of truth for the contract.
-2. `backend-node` runs `openapi-typescript` against that document to produce
+2. `backend` runs `openapi-typescript` against that document to produce
    `src/generated/api-types.d.ts` (`paths`/`components`/`operations` types), and wires
    `express-openapi-validator` against the same document at request time — so a contract
    violation (e.g. a required field missing from a request body) is rejected with `400` by the
    validator, before any handler code runs. Handlers have zero hand-written request validation.
 3. `frontend` runs `orval` against the same document to produce typed `react-query`
-   hooks/mutations (`useListUsers`, `useCreateUser`, ...) plus the request/response model types,
-   via a custom fetch instance (`src/lib/seed-api-fetch.ts`) rather than axios.
+   hooks/mutations plus the request/response model types, via a custom fetch instance
+   (`src/lib/api-fetch.ts`) rather than axios.
 
-Every one of these outputs (`api/dist/`, `backend-node/src/generated/`,
-`frontend/src/generated/`) is a build artifact: gitignored, regenerated on every build, and never
-committed. CI enforces this — see "Contract-drift guard" below.
+Every one of these outputs (`api/dist/`, `backend/src/generated/`, `frontend/src/generated/`) is a
+build artifact: gitignored, regenerated on every build, and never committed. CI enforces this —
+see "Contract-drift guard" below.
 
 ### Commands
 
 Run from the repo root:
 
-- `npm install` — installs all 3 workspaces (`api`, `backend-node`, `frontend`).
-- `npx turbo build` — builds `api` first, then `backend-node` and `frontend` in parallel (each
+- `npm install` — installs all 3 workspaces (`api`, `backend`, `frontend`).
+- `npx turbo build` — builds `api` first, then `backend` and `frontend` in parallel (each
   regenerating its typed client from `api`'s output before compiling). Turborepo's own dependency
-  graph handles the ordering (`backend-node`/`frontend` both depend on the `@manifold/api`
-  workspace package, so `^build` builds `api` first automatically) and caching (a downstream
+  graph handles the ordering (`backend`/`frontend` both depend on the `@manifold/api` workspace
+  package, so `^build` builds `api` first automatically) and caching (a downstream
   `generate`/`build` task's cache key incorporates its upstream `api#build` output hash, so an
   `openapi.json` change invalidates exactly the tasks that depend on it).
-- `npm run generate` — regenerates `backend-node`'s and `frontend`'s generated clients without a
+- `npm run generate` — regenerates `backend`'s and `frontend`'s generated clients without a
   full build.
-- `npm run dev` — runs `tsp compile --watch`, the `backend-node` dev server, and the `frontend`
+- `npm run dev` — runs `tsp compile --watch`, the `backend` dev server, and the `frontend`
   dev server concurrently.
-
-The `frontend` dev server proxies `/seed-api/*` to `backend-node` (default `http://localhost:4000`,
-override with `VITE_SEED_API_PROXY_TARGET`) so `/seed-demo` can fetch through it. This is
-deliberately a separate path from the existing `/api` proxy: the live frontend still talks to the
-Python backend at `/api/v1/*` throughout the migration's backend-parity phases, and an `/api`
-proxy rewrite here would hijack that traffic. The `/seed-api` proxy and the `/seed-demo` route are
-scaffolding only, removed once the frontend re-points to the real Node backend later in the
-migration.
-
-### Generator versions
-
-TypeSpec compiler, `openapi-typescript`, and `orval` are pinned to exact versions (no `^`/`~`) in
-each workspace's `package.json`, so a `package.json` bump is the only way generated output changes
-version-to-version. None of the three emits a non-deterministic timestamp/version banner that
-needed suppressing: `openapi3`'s emitted JSON has no banner at all, and both `openapi-typescript`'s
-and `orval`'s doc-comment banners are static strings (orval's includes its own pinned version
-number, which is exact, not "current time"). Deleting every generated output and every workspace's
-`node_modules` and rebuilding from `npm install && npx turbo build` reproduces byte-identical
-`api/dist/openapi.json`, `backend-node/src/generated/api-types.d.ts`, and
-`frontend/src/generated/**` — verified as part of this scaffolding work.
-
-### Type-safety demo: a contract change breaks both consumers
-
-`backend-node`'s handlers and `frontend`'s `/seed-demo` page are both written entirely against
-generated types, with no hand-maintained duplicate type definitions. To prove that actually holds:
-adding a required `role: string` field to the `User` model in `api/src/models/user.tsp` and
-rebuilding produces real compile failures on both sides, with no code changes anywhere else:
-
-```
-backend-node$ npx tsc -p tsconfig.json
-src/store/users.ts(24,9): error TS2741: Property 'role' is missing in type
-  '{ id: `${string}-${string}-${string}-${string}-${string}`; email: string; displayName: string; }'
-  but required in type '{ id: string; email: string; displayName: string; role: string; }'.
-
-frontend$ npx tsc --noEmit
-src/routes/seed-demo.tsx(37,25): error TS2741: Property 'role' is missing in type
-  '{ email: string; displayName: string; }' but required in type 'UserCreate'.
-```
-
-`backend-node/src/store/users.ts`'s `createUser` builds the `User` object with explicit
-`email`/`displayName` fields rather than `{ id, ...payload }`, specifically so a new required
-field has to be threaded through deliberately instead of silently forwarded by a blind spread.
-`UserCreate` is itself derived from `User` (`OmitProperties<User, "id">`) so a new field on `User`
-propagates into the create payload's required fields too, which is what breaks the frontend's
-form. This edit was reverted after demonstrating it (see git history of this note if you want to
-reproduce it) — `user.tsp` in this repo has no `role` field.
 
 ### Contract-drift guard (CI)
 
-`.github/workflows/ci.yml` runs `npm install`, `npx turbo build`, `backend-node`'s tests, and then
-checks `git status --porcelain` on exactly `api/dist`, `backend-node/src/generated`, and
+`.github/workflows/ci.yml` runs `npm install`, `npx turbo build`, `backend`'s tests, and then
+checks `git status --porcelain` on exactly `api/dist`, `backend/src/generated`, and
 `frontend/src/generated`. Since all three are gitignored, this is normally empty — it only fires
 if one of them was ever force-added and committed despite `.gitignore`, and a fresh build now
 differs from the committed copy (a stale/hand-edited commit), which is the "drift" this guards
 against.
-
-### Known deviations from the target spec
-
-- **Node engine**: `package.json` declares `"engines": { "node": ">=26" }` per the migration plan.
-  This sandbox's local Node is `v24.17.0` (`node --version`), which is below that floor — `npm
-install` emits an `EBADENGINE` warning locally as a result (non-fatal; installs and builds both
-  still succeed here). CI (`.github/workflows/ci.yml`) targets Node 26 via `actions/setup-node`,
-  since Node 26 is a real, currently-released line (confirmed against `nodejs.org/dist`) — the
-  engine mismatch is scoped to this local sandbox, not the spec or CI.
-- **`backend-node` test glob**: `npm test` (in `backend-node/package.json`) runs
-  `node --import tsx --test test/store.test.ts` against an explicit file rather than a glob —
-  Node's test runner's directory-arg auto-discovery didn't resolve cleanly through the `tsx`
-  loader in this environment. Fine for Phase A's one seed test file; revisit (e.g. list multiple
-  explicit files, or find the right glob incantation) once Phase B's crypto-parity tests add a
-  second file under `backend-node/test/`.
 
 ## License
 

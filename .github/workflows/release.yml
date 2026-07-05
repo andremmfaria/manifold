@@ -66,14 +66,20 @@ jobs:
       - run: |
           cd frontend && tar -czf ../manifold-frontend-${{ steps.ver.outputs.rel }}.tar.gz dist/
 
-      # ── Build backend wheel ───────────────────────────────────────
+      # ── Build backend wheel (retired Python implementation, backend-python-legacy/) ────
+      # Phase H rename: the shipped backend is now Node/TypeScript and has no wheel/sdist
+      # concept -- this step no longer builds the RELEASED backend, it only keeps producing a
+      # wheel of the RETIRED Python code for the Phase H burn-in window (see BURN-IN.md) and
+      # any rollback/hotfix need during it. Retire this step (and the corresponding release
+      # asset below) once the burn-in checklist passes and backend-python-legacy/ is deleted --
+      # it should not ship indefinitely for code that no longer receives feature work.
       - uses: astral-sh/setup-uv@v3
       - run: uv build
-        working-directory: backend
+        working-directory: backend-python-legacy
         env:
           SETUPTOOLS_SCM_PRETEND_VERSION: ${{ steps.ver.outputs.py }}
       - run: |
-          mv backend/dist/manifold-*.whl ./manifold-backend-${{ steps.ver.outputs.rel }}.whl
+          mv backend-python-legacy/dist/manifold-*.whl ./manifold-backend-${{ steps.ver.outputs.rel }}.whl
 
       # ── Compute docker tags (add :latest only on the default branch)
       - name: Compute docker tags
@@ -101,9 +107,14 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Phase H rename: backend/ is now the Node/TypeScript implementation, whose Dockerfile
+      # needs the MONOREPO ROOT as build context (npm-workspace resolution for the
+      # @manifold/api dependency -- see backend/Dockerfile's own top comment), not
+      # `context: ./backend` alone.
       - uses: docker/build-push-action@v5
         with:
-          context: ./backend
+          context: .
+          file: backend/Dockerfile
           push: true
           build-args: |
             APP_VERSION=${{ steps.ver.outputs.py }}

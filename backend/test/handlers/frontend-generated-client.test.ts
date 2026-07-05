@@ -3,10 +3,10 @@ import test from "node:test";
 
 import { makeOrm, makeUser, buildApp } from "./test-helpers.js";
 // Cross-package on purpose (Phase G task 2 acceptance): proves the frontend's orval-generated
-// hooks -- not a hand-rolled stand-in -- actually work end-to-end against the real backend-node
+// hooks -- not a hand-rolled stand-in -- actually work end-to-end against the real backend
 // app, with the httponly session cookie flowing exactly the way `credentials: 'include'`
 // (frontend/src/lib/api-fetch.ts) promises. These are plain generated functions with no
-// decorators/JSX, so importing them directly under backend-node's `tsx`-loaded test runner is
+// decorators/JSX, so importing them directly under backend's `tsx`-loaded test runner is
 // safe (no frontend-specific build step required to exercise them).
 import {
   login,
@@ -26,7 +26,7 @@ import {
 function installBrowserLikeCookieJar(origin: string) {
   const realFetch = globalThis.fetch;
   const jar = new Map<string, string>();
-  // `RequestCredentials` is a DOM-lib type not in scope under backend-node's own tsconfig
+  // `RequestCredentials` is a DOM-lib type not in scope under backend's own tsconfig
   // ("lib": ["ES2022"], no "DOM") -- this file is excluded from the tsc typecheck pass entirely
   // (see tsconfig.check.json) since it's cross-package by design, but avoid depending on an
   // ambient DOM type here anyway so it stays self-contained if that ever changes.

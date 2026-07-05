@@ -9,7 +9,7 @@ import {
 } from '@/generated/accounts/accounts'
 import type { Account } from '@/generated/models'
 
-// Contract max page_size is 100 (backend-node clamps to [1,100]); loop until every page has been
+// Contract max page_size is 100 (the backend clamps to [1,100]); loop until every page has been
 // fetched so a user with >page_size accounts never gets silently truncated (the exact bug this
 // re-point fixes -- the old hand-written `accountsApi.list()` returned only `items` from page 1
 // and dropped `total`/`page`/`page_size` entirely, see plan §8 Phase G task 4).

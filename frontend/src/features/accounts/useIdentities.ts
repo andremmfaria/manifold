@@ -12,7 +12,7 @@ import type { DismissSuggestionRequest, MergeRequest, UnmergeRequest } from '@/g
 
 /**
  * Phase G task 4 fix: surface the real conflict detail (e.g. `accounts_must_share_owner` for a
- * cross-owner merge attempt, per backend-node/src/handlers/identities.ts) instead of a generic
+ * cross-owner merge attempt, per backend/src/handlers/identities.ts) instead of a generic
  * "Failed to merge accounts" toast. Response bodies here follow the contract's
  * `{detail: string | {error, message?, fields?} | ValidationIssue[]}` envelope.
  */

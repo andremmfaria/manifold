@@ -8,12 +8,12 @@
   },
   "workspaces": [
     "api",
-    "backend-node",
+    "backend",
     "frontend"
   ],
   "scripts": {
     "build": "turbo run build",
-    "dev": "concurrently -k -n tsp,backend,frontend -c blue,green,magenta \"npm run watch -w api\" \"npm run dev -w backend-node\" \"npm run dev -w frontend\"",
+    "dev": "concurrently -k -n tsp,backend,frontend -c blue,green,magenta \"npm run watch -w api\" \"npm run dev -w backend\" \"npm run dev -w frontend\"",
     "generate": "turbo run generate"
   },
   "devDependencies": {

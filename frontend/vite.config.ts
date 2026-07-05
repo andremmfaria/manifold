@@ -3,8 +3,8 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
-// Phase G task 1 re-point: the dev-server's `/api` proxy now targets backend-node (default dev
-// port 4000, see backend-node/src/index.ts), not the Python backend. This is a dev-only change —
+// Phase G task 1 re-point: the dev-server's `/api` proxy now targets the backend (default dev
+// port 4000, see backend/src/server.ts), not the Python backend. This is a dev-only change —
 // production traffic keeps hitting the deployed Python backend until Phase H cutover.
 const apiProxyTarget = process.env.VITE_DEV_PROXY_TARGET || 'http://localhost:4000'
 

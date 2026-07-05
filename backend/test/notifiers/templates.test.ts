@@ -13,7 +13,13 @@ import {
 } from "../../src/notifiers/templates.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const TEMPLATES_ROOT = path.resolve(__dirname, "../../../backend/src/manifold/notifiers/templates");
+// Phase H rename: this directory was backend-node/ before cutover, and the sibling Python
+// implementation these Jinja source templates live in moved from backend/ to
+// backend-python-legacy/ in the same rename -- both halves of this relative path changed.
+const TEMPLATES_ROOT = path.resolve(
+  __dirname,
+  "../../../backend-python-legacy/src/manifold/notifiers/templates",
+);
 
 function pythonTemplate(relPath: string): string {
   return readFileSync(path.join(TEMPLATES_ROOT, relPath), "utf8");

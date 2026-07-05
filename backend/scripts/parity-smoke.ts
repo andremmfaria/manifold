@@ -226,7 +226,7 @@ async function main(): Promise<void> {
 
   console.log("== auth: me / refresh / heartbeat / logout ==");
   // MeResponse.mustChangePassword vs must_change_password is a KNOWN, documented deviation
-  // (plan line 309; backend-node/src/handlers/auth.ts top-of-file comment) -- Python's own
+  // (plan line 309; backend/src/handlers/auth.ts top-of-file comment) -- Python's own
   // schema really does emit camelCase for this one field, confirmed by reading
   // backend/src/manifold/schemas/auth.py::MeResponse directly. Ignored here rather than
   // reported as a fresh finding.
@@ -423,7 +423,7 @@ async function main(): Promise<void> {
   console.log("== providers / settings / recurrence-profiles (misc, alice) ==");
   await probe("providers.list (alice)", "GET", "/api/v1/providers", pyAlice, nodeAlice);
   // app_env/log_level ignored here: both are sourced straight from process.env at boot
-  // (backend-node/src/handlers/settings.ts) with DIFFERENT defaults than Python's `.env`
+  // (backend/src/handlers/settings.ts) with DIFFERENT defaults than Python's `.env`
   // (development/DEBUG vs Node's production/INFO fallback) -- an artifact of how this smoke
   // test's two processes happened to be booted, not a code-level parity bug. Re-running both
   // backends with identical APP_ENV/LOG_LEVEL env vars would make these match exactly.

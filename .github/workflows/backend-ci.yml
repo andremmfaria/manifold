@@ -1,9 +1,12 @@
 name: Backend CI
+# Retired Python/FastAPI implementation (Phase H rename: this was `backend/` before cutover).
+# Kept running only for the burn-in window (see BURN-IN.md) and rollback capability -- retire
+# this workflow alongside deleting backend-python-legacy/ once the burn-in checklist passes.
 on:
   push:
-    paths: ["backend/**", ".github/workflows/backend-ci.yml"]
+    paths: ["backend-python-legacy/**", ".github/workflows/backend-ci.yml"]
   pull_request:
-    paths: ["backend/**"]
+    paths: ["backend-python-legacy/**"]
 
 jobs:
   ci:
@@ -38,7 +41,7 @@ jobs:
           --health-retries 10
     defaults:
       run:
-        working-directory: backend
+        working-directory: backend-python-legacy
     steps:
       - uses: actions/checkout@v4
       - name: Set setuptools-scm version from VERSION file

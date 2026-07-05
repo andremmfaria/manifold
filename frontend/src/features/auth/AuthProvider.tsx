@@ -89,7 +89,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // serializes this camelCase (`mustChangePassword`), a pre-existing FE/BE inconsistency the
     // Node contract deliberately corrects (see generated/models/meResponse.ts's doc comment).
     // Reading the old camelCase name here would silently always read `undefined` against
-    // backend-node, breaking the forced-password-change gate entirely.
+    // the backend, breaking the forced-password-change gate entirely.
     setMustChangePassword(me.must_change_password)
     // Prefer the skew-immune duration; fall back to the absolute timestamp only if
     // an older backend doesn't send it.

@@ -34,5 +34,5 @@ const app = createApp({ orm, secretKey });
 const port = Number(process.env.PORT ?? 4000);
 app.listen(port, () => {
   // eslint-disable-next-line no-console
-  console.log(`backend-node listening on :${port}`);
+  console.log(`backend listening on :${port}`);
 });

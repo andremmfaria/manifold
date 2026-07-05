@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Production HTTP-server entrypoint (Phase H task 1: `backend-node/Dockerfile`'s `CMD`, and the
+ * Production HTTP-server entrypoint (Phase H task 1: `backend/Dockerfile`'s `CMD`, and the
  * production `backend` service command in `docker-compose.yml`/`docker-compose.dev.yml`, per
  * Phase H task 2).
  *
@@ -69,7 +69,7 @@ async function main(): Promise<void> {
   const port = Number(process.env.PORT ?? 4000);
   const server = app.listen(port, () => {
     // eslint-disable-next-line no-console
-    console.log(`backend-node listening on :${port} (appEnv=${appEnv})`);
+    console.log(`backend listening on :${port} (appEnv=${appEnv})`);
   });
 
   const shutdown = async () => {
@@ -84,6 +84,6 @@ async function main(): Promise<void> {
 
 main().catch((err) => {
   // eslint-disable-next-line no-console
-  console.error("backend-node failed to start:", err);
+  console.error("backend failed to start:", err);
   process.exit(1);
 });

@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils'
 // C-11 (plan §8 Phase D / Phase G task 2): the JSON provider's drag-and-drop file import.
 // Wired up in `routes/connections/connect.tsx` (JSON provider dialog's "Upload file" mode),
 // backed by the real `POST /connections/{id}/json-import` multipart endpoint now that
-// backend-node implements it (see generated/connections/connections.ts::importConnectionJson).
+// the backend implements it (see generated/connections/connections.ts::importConnectionJson).
 export const JSON_IMPORT_DROPZONE_ENABLED = true
 
 export function JsonImportDropzone({

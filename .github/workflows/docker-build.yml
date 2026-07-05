@@ -23,9 +23,16 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # Phase H rename: backend/ is now the Node/TypeScript implementation, whose Dockerfile
+      # needs the MONOREPO ROOT as build context (npm-workspace resolution for the
+      # @manifold/api dependency -- see backend/Dockerfile's own top comment), not
+      # `context: ./backend` alone -- that would fail the same way a plain
+      # `docker build -f backend/Dockerfile ./backend` fails locally (missing turbo.json,
+      # missing the sibling api/ workspace).
       - uses: docker/build-push-action@v5
         with:
-          context: ./backend
+          context: .
+          file: backend/Dockerfile
           push: ${{ github.event_name == 'push' }}
           build-args: |
             APP_VERSION=${{ steps.ver.outputs.version }}

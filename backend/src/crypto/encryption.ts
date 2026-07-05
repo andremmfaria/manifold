@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:cr
 
 /**
  * Node port of `manifold.security.encryption.EncryptionService` (Python).
- * Parity confirmed in Phase B (backend-node/test/crypto-parity/*): HKDF-SHA256 with
+ * Parity confirmed in Phase B (backend/test/crypto-parity/*): HKDF-SHA256 with
  * `salt=Buffer.alloc(32)` (Node's equivalent of Python's `HKDF(salt=None)`), AES-256-GCM
  * with layout `nonce(12) || ciphertext || tag(16)` and no AAD.
  *

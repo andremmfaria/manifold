@@ -102,7 +102,7 @@ export function TransactionFilters({
         </div>
 
         {/* Phase G task 4 (R-b) re-point: account_id/status/currency/search/from-to are all real
-            server-side filters against backend-node now (see useTransactions.ts). Only
+            server-side filters against the backend now (see useTransactions.ts). Only
             `direction` (in/out by amount sign) has no server-side equivalent in the contract and
             stays a client-side post-filter over the server-filtered page. */}
         <p className="flex items-start gap-1.5 text-xs text-muted-foreground">

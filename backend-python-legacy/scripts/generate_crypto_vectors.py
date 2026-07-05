@@ -5,11 +5,12 @@ Not wired into any package/CLI/CI. Uses manifold's REAL code paths
 python-jose JWT signing) with fixed, known inputs so a Node test suite can
 assert byte-for-byte / verified parity.
 
-Usage:
-    cd backend && uv run python scripts/generate_crypto_vectors.py
-        -> writes ../backend-node/test/crypto-parity/vectors.json
+Usage (Phase H rename: this retired script now lives at backend-python-legacy/, writing into
+the renamed backend/ -- was backend-node/ before cutover):
+    cd backend-python-legacy && uv run python scripts/generate_crypto_vectors.py
+        -> writes ../backend/test/crypto-parity/vectors.json
 
-    cd backend && uv run python scripts/generate_crypto_vectors.py --verify-token <TOKEN>
+    cd backend-python-legacy && uv run python scripts/generate_crypto_vectors.py --verify-token <TOKEN>
         -> verifies a Node-signed JWT (same fixed claims/secret) via python-jose,
            proving Node -> Python JWT cross-verification (criterion b).
 """
@@ -174,7 +175,7 @@ def main() -> None:
     vectors = build_vectors()
     out_path = (
         Path(__file__).resolve().parents[2]
-        / "backend-node"
+        / "backend"
         / "test"
         / "crypto-parity"
         / "vectors.json"
