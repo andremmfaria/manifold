@@ -229,3 +229,10 @@ sketch
 
 .plans
 .opencode
+
+### Monorepo generated code (Node/TypeSpec scaffolding, plan Phase A) ###
+# api/dist/ is also covered by the generic `dist/` rule above; listed explicitly here so every
+# path the CI contract-drift guard inspects is spelled out in one place.
+api/dist/
+**/generated/
+.turbo/

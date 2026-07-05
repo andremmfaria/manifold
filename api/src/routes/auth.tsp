@@ -1,0 +1,77 @@
+import "@typespec/http";
+import "@typespec/openapi";
+import "../models/common.tsp";
+import "../models/auth.tsp";
+
+using TypeSpec.Http;
+using TypeSpec.OpenAPI;
+
+namespace Manifold;
+
+/** Ground truth: backend/src/manifold/api/auth.py, mounted at `/api/v1/auth` (main.py).
+ * Session/refresh/device state travels via httponly cookies (`access_token`, `refresh_token`,
+ * `device_binding`) set by the server on login/refresh — not modeled as explicit request
+ * parameters here since the browser manages them transparently, same as the Python client. */
+@tag("Auth")
+@route("/api/v1/auth")
+interface Auth {
+  @post
+  @route("/login")
+  @operationId("login")
+  login(@body body: LoginRequest): TokenResponse | UnauthorizedError | UnprocessableEntityError;
+
+  @post
+  @route("/logout")
+  @operationId("logout")
+  logout(): {
+    @statusCode statusCode: 204;
+  };
+
+  @post
+  @route("/refresh")
+  @operationId("refreshSession")
+  refreshSession(): TokenResponse | UnauthorizedError;
+
+  @get
+  @route("/me")
+  @operationId("getMe")
+  getMe(): MeResponse | UnauthorizedError;
+
+  @post
+  @route("/heartbeat")
+  @operationId("heartbeat")
+  heartbeat(): HeartbeatResponse | AuthErrors;
+
+  /** Extends the idle timer by a FIXED 600s from now, regardless of the configured
+   * session-settings idle_ttl_seconds — unlike heartbeat, which resets to the configured TTL. */
+  @post
+  @route("/extend")
+  @operationId("extendSession")
+  extendSession(): HeartbeatResponse | AuthErrors;
+
+  @patch
+  @route("/me/password")
+  @operationId("changePassword")
+  changePassword(@body body: ChangePasswordRequest): {
+    @statusCode statusCode: 204;
+  } | UnauthorizedError | UnprocessableEntityError;
+
+  @get
+  @route("/sessions")
+  @operationId("listSessions")
+  listSessions(): SessionResponse[] | AuthErrors;
+
+  @delete
+  @route("/sessions/{session_id}")
+  @operationId("revokeSession")
+  revokeSession(@path session_id: string): {
+    @statusCode statusCode: 204;
+  } | AuthErrors | NotFoundError;
+
+  @post
+  @route("/sessions/revoke-others")
+  @operationId("revokeOtherSessions")
+  revokeOtherSessions(): {
+    @statusCode statusCode: 204;
+  } | AuthErrors;
+}
