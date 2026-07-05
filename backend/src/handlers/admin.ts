@@ -24,7 +24,9 @@ import type { RequestHandler } from "express";
 
 import { requireSuperadmin } from "../middleware/auth.js";
 import { JobRunStatus } from "../entities/job-run-status.js";
+import { AuditLogEntry } from "../entities/audit-log.js";
 import { createInvite, sendInviteEmail } from "../domain/invites.js";
+import { listAuditLog, recordAuditEvent } from "../domain/audit-log.js";
 import type { HandlerDeps, HandlerRoute } from "./route-types.js";
 import { route } from "./route-types.js";
 
@@ -39,6 +41,26 @@ const CLEANUP_CRON = process.env.CLEANUP_CRON ?? "0 4 * * *";
  *  this port; every phase-owned module reads its own env vars where it needs them). */
 function frontendUrlFromEnv(): string {
   return process.env.FRONTEND_URL ?? "http://localhost:3000";
+}
+
+/** Phase I.6 (plan §9 item 6): same "default/cap, no cursor" shape as `listTransactions`'s own
+ *  200-row convention, chosen independently here since an audit feed's natural query pattern
+ *  (recent-first, narrowed by filters) doesn't need cursor pagination either. */
+const AUDIT_LOG_DEFAULT_LIMIT = 100;
+const AUDIT_LOG_MAX_LIMIT = 500;
+
+function serializeAuditLogEntry(entry: AuditLogEntry) {
+  return {
+    id: entry.id,
+    actor_user_id: entry.actorUser?.id ?? undefined,
+    actor_username: entry.actorUser?.username ?? undefined,
+    action: entry.action,
+    target_type: entry.targetType ?? undefined,
+    target_id: entry.targetId ?? undefined,
+    metadata: entry.metadata ?? undefined,
+    ip_address: entry.ipAddress ?? undefined,
+    occurred_at: entry.occurredAt.toISOString(),
+  };
 }
 
 export function createAdminHandlers(deps: HandlerDeps): { routes: HandlerRoute[] } {
@@ -124,12 +146,55 @@ export function createAdminHandlers(deps: HandlerDeps): { routes: HandlerRoute[]
           inviteUrl,
         });
       } catch (err) {
+        // No audit row on this path -- the compensating rollback above already removes the
+        // user/invite, so there is nothing durable left to correlate an audit entry against.
         em.remove(invite);
         em.remove(user);
         await em.flush();
         throw err;
       }
+      recordAuditEvent(em, {
+        actorUserId: authUser.id,
+        action: "user_invited",
+        targetType: "user",
+        targetId: user.id,
+        metadata: { username: user.username, email: body.email },
+      });
+      await em.flush();
       res.status(202).json({ status: "invited" });
+    })().catch(next);
+  };
+
+  /** Phase I.6 (plan §9 item 6): filterable audit-log read. `limit` is clamped to
+   *  `[1, AUDIT_LOG_MAX_LIMIT]`, defaulting to `AUDIT_LOG_DEFAULT_LIMIT` -- an out-of-range or
+   *  non-numeric query value falls back to the default rather than 422ing (matches
+   *  `listTransactions`'s own permissive-query-parsing convention: filters narrow, they don't
+   *  hard-fail the request). */
+  const listAuditLogHandler: RequestHandler = (req, res, next) => {
+    void (async () => {
+      const em = req.authEm!;
+      const query = req.query as {
+        actor_user_id?: string;
+        action?: string;
+        target_type?: string;
+        from?: string;
+        to?: string;
+        limit?: string;
+      };
+      const parsedLimit = query.limit !== undefined ? Number(query.limit) : NaN;
+      const limit =
+        Number.isFinite(parsedLimit) && parsedLimit > 0
+          ? Math.min(Math.trunc(parsedLimit), AUDIT_LOG_MAX_LIMIT)
+          : AUDIT_LOG_DEFAULT_LIMIT;
+      const entries = await listAuditLog(em, {
+        actorUserId: query.actor_user_id,
+        action: query.action,
+        targetType: query.target_type,
+        from: query.from !== undefined ? new Date(query.from) : undefined,
+        to: query.to !== undefined ? new Date(query.to) : undefined,
+        limit,
+      });
+      res.status(200).json(entries.map(serializeAuditLogEntry));
     })().catch(next);
   };
 
@@ -161,6 +226,7 @@ export function createAdminHandlers(deps: HandlerDeps): { routes: HandlerRoute[]
         triggerRunDataRetentionJobs,
       ),
       route("post", "/api/v1/admin/users/invite", requireSuperadmin, inviteUser),
+      route("get", "/api/v1/admin/audit-log", requireSuperadmin, listAuditLogHandler),
     ],
   };
 }

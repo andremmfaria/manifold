@@ -27,6 +27,7 @@ import type { RequestHandler } from "express";
 import { requireSuperadmin } from "../middleware/auth.js";
 import { OutOfScopeError } from "../auth/errors.js";
 import { createUser, deactivateUser, updateUser as domainUpdateUser } from "../domain/users.js";
+import { recordAuditEvent } from "../domain/audit-log.js";
 import { AccountAccess, RESOURCE_GROUPS, User } from "../entities/users.js";
 import type { AccessLevel, ResourceGroup } from "../entities/users.js";
 import type { HandlerDeps, HandlerRoute } from "./route-types.js";
@@ -88,6 +89,7 @@ export function createUsersHandlers(deps: HandlerDeps): { routes: HandlerRoute[]
   const createUserHandler: RequestHandler = (req, res, next) => {
     void (async () => {
       const em = req.authEm!;
+      const authUser = req.authUser!;
       const body = req.body as {
         username: string;
         password: string;
@@ -110,6 +112,14 @@ export function createUsersHandlers(deps: HandlerDeps): { routes: HandlerRoute[]
         },
         secretKey,
       );
+      recordAuditEvent(em, {
+        actorUserId: authUser.id,
+        action: "user_created",
+        targetType: "user",
+        targetId: user.id,
+        metadata: { username: user.username },
+      });
+      await em.flush();
       res.status(201).json(serializeUser(user));
     })().catch(next);
   };
@@ -147,6 +157,7 @@ export function createUsersHandlers(deps: HandlerDeps): { routes: HandlerRoute[]
   const updateUser: RequestHandler = (req, res, next) => {
     void (async () => {
       const em = req.authEm!;
+      const authUser = req.authUser!;
       const user = await em.findOne(User, { id: String(req.params.user_id) });
       if (user === null) {
         throw new OutOfScopeError();
@@ -165,6 +176,14 @@ export function createUsersHandlers(deps: HandlerDeps): { routes: HandlerRoute[]
         lastName: body.last_name ?? undefined,
         mustChangePassword: body.must_change_password ?? undefined,
       });
+      recordAuditEvent(em, {
+        actorUserId: authUser.id,
+        action: "user_updated",
+        targetType: "user",
+        targetId: updated.id,
+        metadata: { fields_changed: Object.keys(body) },
+      });
+      await em.flush();
       res.status(200).json(serializeUser(updated));
     })().catch(next);
   };
@@ -174,11 +193,19 @@ export function createUsersHandlers(deps: HandlerDeps): { routes: HandlerRoute[]
   const deleteUser: RequestHandler = (req, res, next) => {
     void (async () => {
       const em = req.authEm!;
+      const authUser = req.authUser!;
       const user = await em.findOne(User, { id: String(req.params.user_id) });
       if (user === null) {
         throw new OutOfScopeError();
       }
       await deactivateUser(em, user);
+      recordAuditEvent(em, {
+        actorUserId: authUser.id,
+        action: "user_deactivated",
+        targetType: "user",
+        targetId: user.id,
+      });
+      await em.flush();
       res.status(204).end();
     })().catch(next);
   };
@@ -194,7 +221,16 @@ export function createUsersHandlers(deps: HandlerDeps): { routes: HandlerRoute[]
       if (grant === null || grant.ownerUser.id !== authUser.id) {
         throw new OutOfScopeError();
       }
+      const granteeUserId = grant.granteeUser.id;
+      const resourceGroup = grant.resourceGroup;
       em.remove(grant);
+      recordAuditEvent(em, {
+        actorUserId: authUser.id,
+        action: "access_grant_revoked",
+        targetType: "user",
+        targetId: granteeUserId,
+        metadata: { resource_group: resourceGroup },
+      });
       await em.flush();
       res.status(204).end();
     })().catch(next);
@@ -257,6 +293,13 @@ export function createUsersHandlers(deps: HandlerDeps): { routes: HandlerRoute[]
         existing.level = body.level;
         existing.grantedAt = new Date();
         existing.grantedBy = em.getReference(User, authUser.id);
+        recordAuditEvent(em, {
+          actorUserId: authUser.id,
+          action: "access_grant_created",
+          targetType: "user",
+          targetId: grantee.id,
+          metadata: { resource_group: body.resource_group, level: body.level },
+        });
         await em.flush();
         res.status(201).json(serializeAccessGrant(existing, grantee.username));
         return;
@@ -268,6 +311,13 @@ export function createUsersHandlers(deps: HandlerDeps): { routes: HandlerRoute[]
         level: body.level,
         grantedAt: new Date(),
         grantedBy: em.getReference(User, authUser.id),
+      });
+      recordAuditEvent(em, {
+        actorUserId: authUser.id,
+        action: "access_grant_created",
+        targetType: "user",
+        targetId: grantee.id,
+        metadata: { resource_group: body.resource_group, level: body.level },
       });
       await em.flush();
       res.status(201).json(serializeAccessGrant(grant, grantee.username));

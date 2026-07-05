@@ -3,6 +3,7 @@ import "@typespec/openapi";
 import "../models/common.tsp";
 import "../models/admin.tsp";
 import "../models/users.tsp";
+import "../models/audit-log.tsp";
 
 using TypeSpec.Http;
 using TypeSpec.OpenAPI;
@@ -63,4 +64,20 @@ interface Admin {
     @statusCode statusCode: 202;
     @body body: StatusResponse;
   } | AuthErrors | ConflictError | UnprocessableEntityError;
+
+  /** Phase I.6 (plan §9 item 6): filterable audit log. Deliberately NOT paginated (same
+   * `limit`-capped, no-cursor convention as `listTransactions`) -- `limit` defaults/caps in the
+   * handler, not here (mirrors `listTransactions`'s own comment on why: this port has no
+   * shared cursor-pagination primitive yet). */
+  @get
+  @route("/audit-log")
+  @operationId("listAuditLog")
+  listAuditLog(
+    @query actor_user_id?: string,
+    @query action?: string,
+    @query target_type?: string,
+    @query("from") from_date?: string,
+    @query("to") to_date?: string,
+    @query limit?: int32
+  ): AuditLogEntry[] | AuthErrors;
 }

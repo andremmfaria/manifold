@@ -33,6 +33,7 @@ import { DEFAULT_IDLE_TTL_SECONDS, getIdleTtlSeconds } from "../auth/session-set
 import { jwtSigningKey } from "../crypto/encryption.js";
 import { changePassword, revokeSessionTokens, updateUser, verifyPassword } from "../domain/users.js";
 import { acceptInvite as acceptInviteDomain } from "../domain/invites.js";
+import { recordAuditEvent } from "../domain/audit-log.js";
 import { RefreshToken, User, UserSession } from "../entities/users.js";
 import { route, type HandlerRoute } from "./route-types.js";
 
@@ -172,6 +173,18 @@ export function createAuthHandlers(deps: AuthHandlerDeps): { routes: HandlerRout
       });
       const user = candidates[0] ?? null;
       if (user === null || !user.isActive || !(await verifyPassword(password, user.passwordHash))) {
+        // Phase I.6 (plan §9 item 6): flush explicitly here -- this is the one auth-handler path
+        // that throws before any of the handler's own later `em.flush()` calls would otherwise
+        // carry this audit row along with it.
+        recordAuditEvent(em, {
+          actorUserId: user?.id ?? null,
+          action: "login_failure",
+          targetType: "user",
+          targetId: user?.id,
+          metadata: { attempted_identifier: identifier },
+          ipAddress: normalizeIp(req.ip ?? null),
+        });
+        await em.flush();
         throw new AuthError("invalid_credentials");
       }
 
@@ -224,6 +237,13 @@ export function createAuthHandlers(deps: AuthHandlerDeps): { routes: HandlerRout
         jwtKey,
         expiresIn,
       );
+      recordAuditEvent(em, {
+        actorUserId: user.id,
+        action: "login_success",
+        targetType: "user",
+        targetId: user.id,
+        ipAddress: remoteIp,
+      });
       await em.flush();
 
       res.cookie(ACCESS_COOKIE_NAME, accessToken, cookieOptions(appEnv, expiresIn));
@@ -246,6 +266,13 @@ export function createAuthHandlers(deps: AuthHandlerDeps): { routes: HandlerRout
         const tokenRow = await em.findOne(RefreshToken, { tokenHash });
         if (tokenRow !== null) {
           await revokeSessionTokens(em, tokenRow.session.id, "logout");
+          recordAuditEvent(em, {
+            actorUserId: tokenRow.user.id,
+            action: "logout",
+            targetType: "user",
+            targetId: tokenRow.user.id,
+            ipAddress: normalizeIp(req.ip ?? null),
+          });
           await em.flush();
         }
       }
@@ -395,6 +422,13 @@ export function createAuthHandlers(deps: AuthHandlerDeps): { routes: HandlerRout
         currentPassword: body.current_password,
         newPassword: body.new_password,
       });
+      recordAuditEvent(em, {
+        actorUserId: user.id,
+        action: "password_changed",
+        targetType: "user",
+        targetId: user.id,
+      });
+      await em.flush();
       res.status(204).end();
     })().catch(next);
   };
@@ -406,7 +440,14 @@ export function createAuthHandlers(deps: AuthHandlerDeps): { routes: HandlerRout
     void (async () => {
       const em = forkEm();
       const body = req.body as { token: string; password: string };
-      await acceptInviteDomain(em, body.token, body.password);
+      const user = await acceptInviteDomain(em, body.token, body.password);
+      recordAuditEvent(em, {
+        actorUserId: user.id,
+        action: "invite_accepted",
+        targetType: "user",
+        targetId: user.id,
+      });
+      await em.flush();
       res.status(204).end();
     })().catch(next);
   };
