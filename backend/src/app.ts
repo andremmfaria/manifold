@@ -52,6 +52,7 @@ import { createEmailSettingsHandlers } from "./handlers/email-settings.js";
 import { createSessionSettingsHandlers } from "./handlers/session-settings.js";
 import { createEmailWebhooksHandlers } from "./handlers/email-webhooks.js";
 import { createUserPreferencesHandlers } from "./handlers/user-preferences.js";
+import { createNotificationPreferencesHandlers } from "./handlers/notification-preferences.js";
 
 // express-openapi-validator wants either a file path or a parsed document; requiring the JSON
 // (via package.json's "exports" -> dist/openapi.json) keeps this file free of any hand-rolled
@@ -201,6 +202,7 @@ export function createApp(options: CreateAppOptions): Express {
     createSessionSettingsHandlers(deps),
     createEmailWebhooksHandlers(deps),
     createUserPreferencesHandlers(deps),
+    createNotificationPreferencesHandlers(deps),
   ];
 
   for (const mod of routeModules) {

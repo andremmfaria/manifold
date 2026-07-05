@@ -10,6 +10,7 @@ export * from "./oauth.js";
 export * from "./alarms.js";
 export * from "./instance.js";
 export * from "./preferences.js";
+export * from "./notification-preferences.js";
 
 import { AccountAccess, RefreshToken, User, UserSession } from "./users.js";
 import {
@@ -43,6 +44,7 @@ import {
   InstanceSessionSettings,
 } from "./instance.js";
 import { UserPreferences } from "./preferences.js";
+import { NotificationPreferences } from "./notification-preferences.js";
 
 /**
  * The 32 alembic-head tables this port originally modeled (`alembic_version` deliberately
@@ -87,4 +89,5 @@ export const ALL_ENTITIES = [
   EmailWebhookEvent,
   InstanceSessionSettings,
   UserPreferences,
+  NotificationPreferences,
 ] as const;
