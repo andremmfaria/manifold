@@ -42,6 +42,7 @@ import {
   EmailWebhookEvent,
   InstanceEmailSettings,
   InstanceSessionSettings,
+  InstanceSettings,
 } from "./instance.js";
 import { UserPreferences } from "./preferences.js";
 import { NotificationPreferences } from "./notification-preferences.js";
@@ -90,4 +91,5 @@ export const ALL_ENTITIES = [
   InstanceSessionSettings,
   UserPreferences,
   NotificationPreferences,
+  InstanceSettings,
 ] as const;

@@ -101,3 +101,40 @@ export class InstanceSessionSettings {
   @Property({ type: "datetime", onCreate: () => new Date(), onUpdate: () => new Date() })
   updatedAt!: Opt<Date>;
 }
+
+/**
+ * `instance_settings` -- Phase I.7 (plan §9 item 7). NET NEW table, no Python/alembic
+ * counterpart. Singleton row (`id="default"`), same shape as `InstanceSessionSettings`/
+ * `InstanceEmailSettings` above.
+ *
+ * Scope note: `retentionDays` is a DISPLAY/CONFIG value only -- it is NOT read by
+ * `jobs/retention.ts`'s `runDataRetentionJobs`, which keeps its existing 4 separate
+ * per-table env-driven retention windows (`jobs/config.ts::jobsConfigFromEnv`) unchanged. Wiring
+ * the actual retention job to consult this DB value live (instead of its fixed-at-process-start
+ * env config) would be a real, separate behavior change to the job worker, not a "new storage
+ * table + endpoint" change -- same scope boundary already drawn for I.2/I.3. Flagged here (and in
+ * the contract/handler) rather than silently implying the two are connected.
+ */
+@Entity({ tableName: "instance_settings" })
+export class InstanceSettings {
+  @PrimaryKey({ type: "string", length: 36 })
+  id: string = "default";
+
+  @Property({ type: "string", length: 128, default: "Manifold" })
+  name: string = "Manifold";
+
+  /** IANA timezone name, e.g. "UTC", "Europe/London". Not validated against a full IANA
+   *  database at write time (no such dependency exists in this codebase) -- accepted as a plain
+   *  string, same trust level as every other free-text config value here. */
+  @Property({ type: "string", length: 64, default: "UTC" })
+  timezone: string = "UTC";
+
+  @Property({ type: "integer", default: 90 })
+  retentionDays: number = 90;
+
+  @Property({ type: "datetime", onCreate: () => new Date() })
+  createdAt!: Opt<Date>;
+
+  @Property({ type: "datetime", onCreate: () => new Date(), onUpdate: () => new Date() })
+  updatedAt!: Opt<Date>;
+}
