@@ -135,6 +135,10 @@ export interface UpdateUserInput {
   firstName?: string | null;
   lastName?: string | null;
   mustChangePassword?: boolean | null;
+  /** Phase I.1 (plan §9 item 1): only ever populated by the self-service `/auth/me` handler --
+   * the admin `UserUpdateRequest` contract has no `email` field (parity with Python, which never
+   * exposed it there either). Checked for uniqueness against every OTHER user before being set. */
+  email?: string | null;
 }
 
 /**
@@ -182,6 +186,13 @@ export async function updateUser(
   }
   if (input.mustChangePassword !== undefined && input.mustChangePassword !== null) {
     user.mustChangePassword = input.mustChangePassword;
+  }
+  if (input.email !== undefined && input.email !== null && input.email !== user.email) {
+    const existing = await em.findOne(User, { email: input.email });
+    if (existing !== null && existing.id !== user.id) {
+      throw new ConflictError("email_taken");
+    }
+    user.email = input.email;
   }
   await em.flush();
   return user;

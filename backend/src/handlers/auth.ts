@@ -31,7 +31,7 @@ import { issueAccessToken } from "../auth/jwt.js";
 import { getCurrentSessionByRefreshToken, hashToken } from "../auth/session.js";
 import { DEFAULT_IDLE_TTL_SECONDS, getIdleTtlSeconds } from "../auth/session-settings.js";
 import { jwtSigningKey } from "../crypto/encryption.js";
-import { changePassword, revokeSessionTokens, verifyPassword } from "../domain/users.js";
+import { changePassword, revokeSessionTokens, updateUser, verifyPassword } from "../domain/users.js";
 import { RefreshToken, User, UserSession } from "../entities/users.js";
 import { route, type HandlerRoute } from "./route-types.js";
 
@@ -86,6 +86,7 @@ function serializeMe(user: User, session: UserSession | null, idleTtlSeconds: nu
     must_change_password: user.mustChangePassword,
     first_name: user.firstName ?? undefined,
     last_name: user.lastName ?? undefined,
+    email: user.email ?? undefined,
     idle_expires_at: idleExpiresAt?.toISOString(),
     idle_expires_in_seconds: idleExpiresInSeconds(idleExpiresAt),
     idle_ttl_seconds: idleTtlSeconds ?? undefined,
@@ -319,6 +320,29 @@ export function createAuthHandlers(deps: AuthHandlerDeps): { routes: HandlerRout
     })().catch(next);
   };
 
+  /** Phase I.1 (plan §9 item 1): self-service profile update -- deliberately reuses
+   *  `domain/users.ts::updateUser` (the same function the admin `PATCH /users/:id` handler calls),
+   *  but only ever forwards the 3 self-service-safe fields from the request body. Nothing here can
+   *  set `isSuperadmin`/`isActive`/`mustChangePassword` even if a caller injected those keys into
+   *  the JSON body -- express-openapi-validator already strips unknown properties per the
+   *  `SelfProfileUpdateRequest` contract shape, but the explicit narrow object below is the real
+   *  guarantee, not reliance on validator behavior alone. */
+  const updateMe: RequestHandler = (req, res, next) => {
+    void (async () => {
+      const user = req.authUser!;
+      const em = req.authEm!;
+      const session = req.authSession ?? null;
+      const body = req.body as { first_name?: string | null; last_name?: string | null; email?: string | null };
+      const updated = await updateUser(em, user, {
+        firstName: body.first_name,
+        lastName: body.last_name,
+        email: body.email,
+      });
+      const ttl = session !== null ? await getIdleTtlSeconds(em, DEFAULT_IDLE_TTL_SECONDS) : null;
+      res.status(200).json(serializeMe(updated, session, ttl));
+    })().catch(next);
+  };
+
   const heartbeat: RequestHandler = (req, res, next) => {
     void (async () => {
       const em = req.authEm!;
@@ -423,6 +447,7 @@ export function createAuthHandlers(deps: AuthHandlerDeps): { routes: HandlerRout
       route("post", "/api/v1/auth/logout", logout),
       route("post", "/api/v1/auth/refresh", refresh),
       route("get", "/api/v1/auth/me", getMe),
+      route("patch", "/api/v1/auth/me", updateMe),
       route("post", "/api/v1/auth/heartbeat", heartbeat),
       route("post", "/api/v1/auth/extend", extendSession),
       route("patch", "/api/v1/auth/me/password", patchPassword),

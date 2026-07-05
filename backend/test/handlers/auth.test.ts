@@ -210,6 +210,97 @@ test("getMe: returns the contract's snake_case must_change_password field", asyn
   }
 });
 
+test("updateMe (Phase I.1): updates first/last name and email, returns the updated MeResponse", async () => {
+  const orm = await makeOrm();
+  try {
+    await makeUser(orm, { username: "grace", password: "correct-password-1" });
+    const app = buildApp(orm);
+    const login = await request(app, {
+      method: "POST",
+      path: "/api/v1/auth/login",
+      body: { username: "grace", password: "correct-password-1" },
+    });
+    const cookies = { access_token: login.cookies.access_token! };
+    const res = await request(app, {
+      method: "PATCH",
+      path: "/api/v1/auth/me",
+      cookies,
+      body: { first_name: "Grace", last_name: "Hopper", email: "grace@example.com" },
+    });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const body = res.body as { first_name?: string; last_name?: string; email?: string };
+    assert.equal(body.first_name, "Grace");
+    assert.equal(body.last_name, "Hopper");
+    assert.equal(body.email, "grace@example.com");
+
+    const me = await request(app, { method: "GET", path: "/api/v1/auth/me", cookies });
+    assert.equal((me.body as { email?: string }).email, "grace@example.com");
+  } finally {
+    await orm.close();
+  }
+});
+
+test("updateMe (Phase I.1): cannot smuggle is_superadmin/is_active/must_change_password through the body", async () => {
+  const orm = await makeOrm();
+  try {
+    await makeUser(orm, { username: "heidi", password: "correct-password-1" });
+    const app = buildApp(orm);
+    const login = await request(app, {
+      method: "POST",
+      path: "/api/v1/auth/login",
+      body: { username: "heidi", password: "correct-password-1" },
+    });
+    const cookies = { access_token: login.cookies.access_token! };
+    const res = await request(app, {
+      method: "PATCH",
+      path: "/api/v1/auth/me",
+      cookies,
+      body: { first_name: "Heidi", is_superadmin: true, must_change_password: true },
+    });
+    // express-openapi-validator does NOT reject unknown body properties here (no strict
+    // additionalProperties:false enforcement observed against this contract shape) -- so the real
+    // guarantee is the handler's explicit narrow object (updateMe in handlers/auth.ts), not the
+    // validator. Confirm that guarantee directly: the request succeeds (extra fields silently
+    // dropped, not rejected), first_name DOES apply, but is_superadmin/must_change_password do
+    // NOT change despite being present in the body.
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const body = res.body as {
+      first_name?: string;
+      is_superadmin: boolean;
+      must_change_password: boolean;
+    };
+    assert.equal(body.first_name, "Heidi");
+    assert.equal(body.is_superadmin, false);
+    assert.equal(body.must_change_password, false);
+  } finally {
+    await orm.close();
+  }
+});
+
+test("updateMe (Phase I.1): email already taken by another user -> 409 conflict", async () => {
+  const orm = await makeOrm();
+  try {
+    await makeUser(orm, { username: "ivan", password: "correct-password-1", email: "ivan@example.com" });
+    await makeUser(orm, { username: "judy", password: "correct-password-1" });
+    const app = buildApp(orm);
+    const login = await request(app, {
+      method: "POST",
+      path: "/api/v1/auth/login",
+      body: { username: "judy", password: "correct-password-1" },
+    });
+    const res = await request(app, {
+      method: "PATCH",
+      path: "/api/v1/auth/me",
+      cookies: { access_token: login.cookies.access_token! },
+      body: { email: "ivan@example.com" },
+    });
+    assert.equal(res.status, 409, JSON.stringify(res.body));
+    assert.equal((res.body as { detail: { error: string } }).detail.error, "conflict");
+  } finally {
+    await orm.close();
+  }
+});
+
 test("heartbeat: forces a full idle-timer reset even inside the 30s throttle window", async () => {
   const orm = await makeOrm();
   try {

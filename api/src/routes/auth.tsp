@@ -37,6 +37,16 @@ interface Auth {
   @operationId("getMe")
   getMe(): MeResponse | UnauthorizedError;
 
+  /** Phase I.1 (plan §9 item 1): self-service profile update (name/email). Password changes stay
+   * on the existing dedicated `/me/password` endpoint below; this one never touches credentials
+   * or admin-only fields (is_superadmin/is_active/must_change_password). */
+  @patch
+  @route("/me")
+  @operationId("updateMe")
+  updateMe(
+    @body body: SelfProfileUpdateRequest,
+  ): MeResponse | UnauthorizedError | ConflictError | UnprocessableEntityError;
+
   @post
   @route("/heartbeat")
   @operationId("heartbeat")

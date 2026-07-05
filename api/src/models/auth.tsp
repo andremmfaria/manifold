@@ -39,6 +39,9 @@ model MeResponse {
   must_change_password: boolean;
   first_name?: string;
   last_name?: string;
+  /** Phase I.1 (plan §9 item 1): added so the self-service profile form has something to seed
+   * from -- previously `email` was writable at user-creation time but never read back on `/me`. */
+  email?: string;
   idle_expires_at?: utcDateTime;
   idle_expires_in_seconds?: int32;
   idle_ttl_seconds?: int32;
@@ -47,6 +50,25 @@ model MeResponse {
 model ChangePasswordRequest {
   current_password: string;
   new_password: string;
+}
+
+/** Phase I.1 (plan §9 item 1): self-service profile update, distinct from the admin-only
+ * `UserUpdateRequest` (users.tsp) -- deliberately excludes `is_superadmin`/`is_active`/
+ * `must_change_password`, which only an admin (or the dedicated password-change/must-change-
+ * password flows) may set. Avatar/photo (named in the plan item) is explicitly OUT of scope here:
+ * this codebase has no file/blob storage infrastructure anywhere (verified -- no S3 client, no
+ * upload endpoint, no binary-asset column on any entity), so building one from scratch is a new
+ * infra dependency beyond this item's stated scope, not a contract-shape decision; flagged for a
+ * follow-up rather than silently built as an ad hoc data: URI column. */
+model SelfProfileUpdateRequest {
+  /** Omitted or `null` = leave unchanged, matching the admin `UserUpdateRequest`'s existing
+   * "set if provided, non-null" convention (domain/users.ts's `updateUser`) rather than inventing
+   * a separate clear-to-null semantic for just this field. */
+  first_name?: string | null;
+  last_name?: string | null;
+  /** Unique across users (same constraint as at creation time) -- a 409 `ConflictError` is
+   * returned if another user already has it. */
+  email?: string | null;
 }
 
 model SessionResponse {
