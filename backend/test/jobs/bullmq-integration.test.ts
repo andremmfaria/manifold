@@ -120,3 +120,14 @@ test("a job enqueued with attempts:1 is marked failed after exactly ONE attempt 
     await queue.close();
   }
 });
+
+test("isCronJobName (Phase I.9): classifies exactly the 4 cron job names, not the 3 on-demand ones", async () => {
+  const { isCronJobName } = await import("../../src/jobs/worker.js");
+  for (const name of CRON_JOB_NAMES) {
+    assert.equal(isCronJobName(name), true, `${name} should be a cron job name`);
+  }
+  for (const name of ON_DEMAND_JOB_NAMES) {
+    assert.equal(isCronJobName(name), false, `${name} should NOT be a cron job name`);
+  }
+  assert.equal(isCronJobName("totally-unknown-job"), false);
+});

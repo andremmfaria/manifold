@@ -11,6 +11,7 @@ export * from "./alarms.js";
 export * from "./instance.js";
 export * from "./preferences.js";
 export * from "./notification-preferences.js";
+export * from "./job-run-status.js";
 
 import { AccountAccess, RefreshToken, User, UserSession } from "./users.js";
 import {
@@ -46,6 +47,7 @@ import {
 } from "./instance.js";
 import { UserPreferences } from "./preferences.js";
 import { NotificationPreferences } from "./notification-preferences.js";
+import { JobRunStatus } from "./job-run-status.js";
 
 /**
  * The 32 alembic-head tables this port originally modeled (`alembic_version` deliberately
@@ -92,4 +94,5 @@ export const ALL_ENTITIES = [
   UserPreferences,
   NotificationPreferences,
   InstanceSettings,
+  JobRunStatus,
 ] as const;

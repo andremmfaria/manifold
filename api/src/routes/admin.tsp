@@ -33,4 +33,23 @@ interface Admin {
     @statusCode statusCode: 202;
     @body body: StatusResponse;
   } | AuthErrors;
+
+  /** Phase I.9 (plan §9 item 9): closes the gap -- the other 2 of 4 cron jobs
+   * (detect-recurrence/evaluate-alarms, above) already had a manual trigger; sync-all-connections
+   * and run-data-retention-jobs did not. No Python equivalent existed for either. */
+  @post
+  @route("/jobs/sync-all-connections/trigger")
+  @operationId("triggerSyncAllConnections")
+  triggerSyncAllConnections(): {
+    @statusCode statusCode: 202;
+    @body body: StatusResponse;
+  } | AuthErrors;
+
+  @post
+  @route("/jobs/run-data-retention/trigger")
+  @operationId("triggerRunDataRetentionJobs")
+  triggerRunDataRetentionJobs(): {
+    @statusCode statusCode: 202;
+    @body body: StatusResponse;
+  } | AuthErrors;
 }

@@ -43,6 +43,13 @@ export interface JobsClient {
   triggerEvaluateAllAlarms(): Promise<void>;
   /** Backs the admin "run recurrence detection now" endpoint (`api/admin.py`). */
   triggerDetectRecurrence(): Promise<void>;
+  /** Phase I.9 (plan §9 item 9): the 2 remaining cron jobs (of 4) that had no on-demand trigger
+   *  before this item -- `detect_recurrence`/`evaluate_all_alarms` already had one each; this
+   *  closes the gap so all 4 are triggerable the same way. No Python equivalent existed for
+   *  these two either (verified: `api/admin.py` never exposed a manual-sync-all or
+   *  manual-retention endpoint). */
+  triggerSyncAllConnections(): Promise<void>;
+  triggerRunDataRetentionJobs(): Promise<void>;
 }
 
 /**
@@ -56,6 +63,8 @@ export class NoopJobsClient implements JobsClient {
   readonly systemNotificationCalls: DispatchSystemNotificationPayload[] = [];
   readonly evaluateNowCalls: number[] = [];
   readonly detectRecurrenceCalls: number[] = [];
+  readonly syncAllConnectionsCalls: number[] = [];
+  readonly runDataRetentionJobsCalls: number[] = [];
 
   async dispatchAlarmNotifications(payload: DispatchAlarmNotificationsPayload): Promise<void> {
     this.calls.push(payload);
@@ -75,6 +84,14 @@ export class NoopJobsClient implements JobsClient {
 
   async triggerDetectRecurrence(): Promise<void> {
     this.detectRecurrenceCalls.push(Date.now());
+  }
+
+  async triggerSyncAllConnections(): Promise<void> {
+    this.syncAllConnectionsCalls.push(Date.now());
+  }
+
+  async triggerRunDataRetentionJobs(): Promise<void> {
+    this.runDataRetentionJobsCalls.push(Date.now());
   }
 }
 
@@ -108,5 +125,13 @@ export class BullMqJobsClient implements JobsClient {
 
   async triggerDetectRecurrence(): Promise<void> {
     await this.queue.add("detect_recurrence", {});
+  }
+
+  async triggerSyncAllConnections(): Promise<void> {
+    await this.queue.add("sync_all_connections", {});
+  }
+
+  async triggerRunDataRetentionJobs(): Promise<void> {
+    await this.queue.add("run_data_retention_jobs", {});
   }
 }
