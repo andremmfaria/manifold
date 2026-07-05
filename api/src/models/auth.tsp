@@ -28,7 +28,9 @@ model TokenResponse {
 model MeResponse {
   id: string;
   username: string;
-  role: Role;
+  /** Phase I.5 (plan §9 item 5): replaces the legacy `role: Role` string. Superadmin is now an
+   * additive capability flag on an otherwise-normal user, not a separate identity. */
+  is_superadmin: boolean;
   /** snake_case per this contract's hard rule. NOTE: the live Python schema
    * (schemas/auth.py `MeResponse`) actually serializes this field as camelCase
    * `mustChangePassword` — a pre-existing FE/BE inconsistency flagged in the parity audit
@@ -63,12 +65,4 @@ model HeartbeatResponse {
   idle_expires_at: utcDateTime;
   idle_expires_in_seconds: int32;
   idle_ttl_seconds: int32;
-}
-
-/** Role enum — exactly 2 values per this contract's hard rule (models/user.py `role: String(32)`
- * plus the app-level check `role != "superadmin"`; only these 2 values are ever assigned by
- * domain/users.py). */
-enum Role {
-  regular,
-  superadmin,
 }

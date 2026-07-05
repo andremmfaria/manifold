@@ -74,7 +74,7 @@ export function createStandingOrdersHandlers(deps: HandlerDeps): { routes: Handl
     void (async () => {
       const user = req.authUser!;
       const em = req.authEm!;
-      const scope = await getAccessibleScope(em, user.id);
+      const scope = await getAccessibleScope(em, user.id, "standing_orders", "R");
 
       const ownerByAccount = await accountOwnerMap(em, scope);
       const soRows = await em.find(

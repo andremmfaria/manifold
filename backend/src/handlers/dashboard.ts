@@ -34,7 +34,6 @@ import { RecurrenceProfile } from "../entities/recurring.js";
 import { SyncRun } from "../entities/sync.js";
 import { Transaction } from "../entities/transactions.js";
 import { getAccessibleScope, queryPerOwner } from "../auth/scope.js";
-import { ForbiddenError } from "../auth/errors.js";
 import { route, type HandlerDeps, type HandlerRoute } from "./route-types.js";
 
 const UPCOMING_WINDOW_DAYS = 7;
@@ -47,10 +46,13 @@ export function createDashboardHandlers(deps: HandlerDeps): { routes: HandlerRou
     void (async () => {
       const user = req.authUser!;
       const em = req.authEm!;
-      if (user.role === "superadmin") {
-        throw new ForbiddenError("forbidden");
-      }
-      const scope = await getAccessibleScope(em, user.id);
+      // Phase I.5: superadmin is now a normal data user (the _forbid_superadmin pattern this
+      // handler used is deleted, per plan §9 item 5 / manifold-rbac-model memory doc). Scope
+      // gated on "accounts" R access -- the dashboard's metrics (accounts_total, active_alarms,
+      // recent_events, total_balance) are predominantly account-derived, per this handler's own
+      // doc comment above; a peer must have at least R on the owner's accounts to see them
+      // reflected in their own dashboard summary.
+      const scope = await getAccessibleScope(em, user.id, "accounts", "R");
       const scopeIds = [...scope];
       const now = new Date();
 

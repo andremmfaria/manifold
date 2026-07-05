@@ -57,11 +57,6 @@ class AlarmHttpError extends Error {
   }
 }
 
-function forbidSuperadmin(user: { role: string }): void {
-  if (user.role === "superadmin") {
-    throw new ForbiddenError("forbidden");
-  }
-}
 
 /** Port of `alarms.py::_dedupe_ids` -- `dict.fromkeys` order-preserving dedup; `Set` iteration
  *  order in JS is insertion order too, so this is an exact behavioral match. */
@@ -106,17 +101,22 @@ async function findAlarmOwnerId(em: EntityManager, alarmId: string): Promise<str
 }
 
 /** Port of `alarms.py::_alarm_or_404` + `_check_access` combined -- both raise the identical
- *  `404 {"error": "not_found"}` shape for "doesn't exist" and "exists but out of scope". */
+ *  `404 {"error": "not_found"}` shape for "doesn't exist" and "exists but out of scope". Unlike
+ *  `notifiers.ts`'s equivalent, alarm reads AND writes both go through this one helper with no
+ *  separate exact-owner check, so `level` is a required parameter threaded from each caller
+ *  (`"R"` for getAlarm/getAlarmHistory/getAlarmFirings, `"RW"` for updateAlarm/deleteAlarm/
+ *  muteAlarm/unmuteAlarm) rather than hardcoded. */
 async function requireAlarmInScope(
   em: EntityManager,
   currentUserId: string,
   alarmId: string,
+  level: "R" | "RW",
 ): Promise<string> {
   const ownerId = await findAlarmOwnerId(em, alarmId);
   if (ownerId === null) {
     throw new OutOfScopeError();
   }
-  const scope = await getAccessibleScope(em, currentUserId);
+  const scope = await getAccessibleScope(em, currentUserId, "alarms", level);
   assertInScope(scope, ownerId);
   return ownerId;
 }
@@ -245,11 +245,10 @@ export function createAlarmsHandlers(deps: HandlerDeps): { routes: HandlerRoute[
   const listAlarms: RequestHandler = (req, res, next) => {
     void (async () => {
       const user = req.authUser!;
-      forbidSuperadmin(user);
       const em = req.authEm!;
       const { page, pageSize } = getPageParams(req);
 
-      const scope = await getAccessibleScope(em, user.id);
+      const scope = await getAccessibleScope(em, user.id, "alarms", "R");
       const scopeIds = [...scope];
       const total = await em.count(AlarmDefinition, { user: { $in: scopeIds } } as never);
       const pageRows = await em.find(AlarmDefinition, { user: { $in: scopeIds } } as never, {
@@ -278,7 +277,6 @@ export function createAlarmsHandlers(deps: HandlerDeps): { routes: HandlerRoute[
   const createAlarm: RequestHandler = (req, res, next) => {
     void (async () => {
       const user = req.authUser!;
-      forbidSuperadmin(user);
       const em = req.authEm!;
       const body = req.body as {
         name: string;
@@ -319,10 +317,9 @@ export function createAlarmsHandlers(deps: HandlerDeps): { routes: HandlerRoute[
   const getAlarm: RequestHandler = (req, res, next) => {
     void (async () => {
       const user = req.authUser!;
-      forbidSuperadmin(user);
       const em = req.authEm!;
       const alarmId = String(req.params.alarm_id);
-      const ownerId = await requireAlarmInScope(em, user.id, alarmId);
+      const ownerId = await requireAlarmInScope(em, user.id, alarmId, "R");
       const view = await withUserDek(em, ownerId, secretKey, async (ownerEm) => {
         const alarm = await ownerEm.findOne(AlarmDefinition, { id: alarmId });
         if (alarm === null) {
@@ -337,10 +334,9 @@ export function createAlarmsHandlers(deps: HandlerDeps): { routes: HandlerRoute[
   const updateAlarm: RequestHandler = (req, res, next) => {
     void (async () => {
       const user = req.authUser!;
-      forbidSuperadmin(user);
       const em = req.authEm!;
       const alarmId = String(req.params.alarm_id);
-      const ownerId = await requireAlarmInScope(em, user.id, alarmId);
+      const ownerId = await requireAlarmInScope(em, user.id, alarmId, "RW");
       const body = req.body as {
         name?: string;
         condition?: unknown;
@@ -420,10 +416,9 @@ export function createAlarmsHandlers(deps: HandlerDeps): { routes: HandlerRoute[
   const deleteAlarm: RequestHandler = (req, res, next) => {
     void (async () => {
       const user = req.authUser!;
-      forbidSuperadmin(user);
       const em = req.authEm!;
       const alarmId = String(req.params.alarm_id);
-      const ownerId = await requireAlarmInScope(em, user.id, alarmId);
+      const ownerId = await requireAlarmInScope(em, user.id, alarmId, "RW");
       const view = await withUserDek(em, ownerId, secretKey, async (ownerEm) => {
         const alarm = await ownerEm.findOne(AlarmDefinition, { id: alarmId });
         if (alarm === null) {
@@ -440,10 +435,9 @@ export function createAlarmsHandlers(deps: HandlerDeps): { routes: HandlerRoute[
   const muteAlarm: RequestHandler = (req, res, next) => {
     void (async () => {
       const user = req.authUser!;
-      forbidSuperadmin(user);
       const em = req.authEm!;
       const alarmId = String(req.params.alarm_id);
-      const ownerId = await requireAlarmInScope(em, user.id, alarmId);
+      const ownerId = await requireAlarmInScope(em, user.id, alarmId, "RW");
       const body = req.body as { mute_until: string };
       const muteUntil = parseMuteUntil(body.mute_until);
 
@@ -469,10 +463,9 @@ export function createAlarmsHandlers(deps: HandlerDeps): { routes: HandlerRoute[
   const unmuteAlarm: RequestHandler = (req, res, next) => {
     void (async () => {
       const user = req.authUser!;
-      forbidSuperadmin(user);
       const em = req.authEm!;
       const alarmId = String(req.params.alarm_id);
-      const ownerId = await requireAlarmInScope(em, user.id, alarmId);
+      const ownerId = await requireAlarmInScope(em, user.id, alarmId, "RW");
 
       const view = await withUserDek(em, ownerId, secretKey, async (ownerEm) => {
         const alarm = await ownerEm.findOne(AlarmDefinition, { id: alarmId });
@@ -496,10 +489,9 @@ export function createAlarmsHandlers(deps: HandlerDeps): { routes: HandlerRoute[
   const getAlarmHistory: RequestHandler = (req, res, next) => {
     void (async () => {
       const user = req.authUser!;
-      forbidSuperadmin(user);
       const em = req.authEm!;
       const alarmId = String(req.params.alarm_id);
-      const ownerId = await requireAlarmInScope(em, user.id, alarmId);
+      const ownerId = await requireAlarmInScope(em, user.id, alarmId, "R");
       const { page, pageSize } = getPageParams(req);
 
       const result = await withUserDek(em, ownerId, secretKey, async (ownerEm) => {
@@ -527,10 +519,9 @@ export function createAlarmsHandlers(deps: HandlerDeps): { routes: HandlerRoute[
   const getAlarmFirings: RequestHandler = (req, res, next) => {
     void (async () => {
       const user = req.authUser!;
-      forbidSuperadmin(user);
       const em = req.authEm!;
       const alarmId = String(req.params.alarm_id);
-      const ownerId = await requireAlarmInScope(em, user.id, alarmId);
+      const ownerId = await requireAlarmInScope(em, user.id, alarmId, "R");
       const { page, pageSize } = getPageParams(req);
 
       const result = await withUserDek(em, ownerId, secretKey, async (ownerEm) => {

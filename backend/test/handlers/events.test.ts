@@ -55,7 +55,8 @@ test("listEvents: fans out across an AccountAccess grant and decrypts payload/ex
     grantEm.create(AccountAccess, {
       ownerUser: grantEm.getReference(User, owner.id),
       granteeUser: grantEm.getReference(User, grantee.id),
-      role: "viewer",
+      resourceGroup: "events",
+      level: "R",
       grantedAt: new Date(),
     });
     await grantEm.flush();

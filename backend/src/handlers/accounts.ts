@@ -38,7 +38,7 @@ import {
   resolveOwnerUserId,
 } from "../auth/scope.js";
 import { withUserDek } from "../auth/dek.js";
-import { ForbiddenError, OutOfScopeError } from "../auth/errors.js";
+import { OutOfScopeError } from "../auth/errors.js";
 import { route, type HandlerDeps, type HandlerRoute } from "./route-types.js";
 
 // ---- small serialization helpers, shared by every op in this module --------------------------
@@ -229,7 +229,9 @@ async function loadAccountScopeRow(
 /** Phase 1 + scope assertion combined -- every nested op in this module calls this first. Throws
  *  `OutOfScopeError` (404, never 403) for both "doesn't exist" and "exists but not in my scope",
  *  matching Python's `_account_or_404`/`_check_access` pair, which both raise the identical
- *  `404 {"error": "not_found"}` shape. */
+ *  `404 {"error": "not_found"}` shape. Hardcodes `"R"` -- every current caller in this module is a
+ *  GET (accounts has no per-account PATCH/DELETE) -- a future write endpoint on a single account
+ *  should NOT reuse this helper as-is without passing its own `"RW"` requirement through. */
 async function requireAccountInScope(
   em: EntityManager,
   currentUserId: string,
@@ -239,7 +241,7 @@ async function requireAccountInScope(
   if (row === null) {
     throw new OutOfScopeError();
   }
-  const scope = await getAccessibleScope(em, currentUserId);
+  const scope = await getAccessibleScope(em, currentUserId, "accounts", "R");
   assertInScope(scope, row.ownerId);
   return row;
 }
@@ -254,7 +256,7 @@ export function createAccountsHandlers(deps: HandlerDeps): { routes: HandlerRout
       const page = Math.max(1, Number(req.query.page ?? 1));
       const pageSize = Math.min(100, Math.max(1, Number(req.query.page_size ?? 50)));
 
-      const scope = await getAccessibleScope(em, user.id);
+      const scope = await getAccessibleScope(em, user.id, "accounts", "R");
       const scopeIds = [...scope];
 
       const total = await em.count(Account, { user: { $in: scopeIds } } as never);
@@ -379,12 +381,10 @@ export function createAccountsHandlers(deps: HandlerDeps): { routes: HandlerRout
     void (async () => {
       const user = req.authUser!;
       const em = req.authEm!;
-      // Ported ahead of the scope check on purpose -- `accounts.py::get_account_recurrence_profiles`
-      // checks `current_user.role == "superadmin"` BEFORE even looking up the account, so a
-      // superadmin gets the same 403 regardless of whether the account_id is real/in-scope.
-      if (user.role === "superadmin") {
-        throw new ForbiddenError("financial_data_forbidden");
-      }
+      // Phase I.5: the `_forbid_superadmin`-style gate this handler used to have (superadmin
+      // always 403s here) is deleted -- superadmin is now a normal data user (plan §9 item 5 /
+      // manifold-rbac-model memory doc), consistent with the other 5 modules that had the same
+      // pattern deleted.
       const accountId = String(req.params.account_id);
       const { ownerId } = await requireAccountInScope(em, user.id, accountId);
       const page = Math.max(1, Number(req.query.page ?? 1));

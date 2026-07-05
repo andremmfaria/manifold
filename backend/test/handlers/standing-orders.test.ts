@@ -91,7 +91,8 @@ test("listStandingOrders: R-a fan-out spans 2+ owners via an AccountAccess grant
     grantEm.create(AccountAccess, {
       ownerUser: grantEm.getReference(User, owner.id),
       granteeUser: grantEm.getReference(User, grantee.id),
-      role: "viewer",
+      resourceGroup: "standing_orders",
+      level: "R",
       grantedAt: new Date(),
     });
     await grantEm.flush();

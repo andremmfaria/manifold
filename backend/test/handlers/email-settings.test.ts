@@ -17,8 +17,8 @@ async function login(app: Express, username: string, password: string) {
 test("getEmailSettings: no row yet -> env-bootstrap response, superadmin-gated", async () => {
   const orm = await makeOrm();
   try {
-    await makeUser(orm, { username: "root", password: "root-password-1", role: "superadmin" });
-    await makeUser(orm, { username: "reg", password: "reg-password-1", role: "regular" });
+    await makeUser(orm, { username: "root", password: "root-password-1", isSuperadmin: true });
+    await makeUser(orm, { username: "reg", password: "reg-password-1" });
     const app = buildApp(orm);
 
     const rootCookies = await login(app, "root", "root-password-1");
@@ -47,7 +47,7 @@ test("getEmailSettings: no row yet -> env-bootstrap response, superadmin-gated",
 test("updateEmailSettings: persists config and masks secret keys on the next read", async () => {
   const orm = await makeOrm();
   try {
-    await makeUser(orm, { username: "root", password: "root-password-1", role: "superadmin" });
+    await makeUser(orm, { username: "root", password: "root-password-1", isSuperadmin: true });
     const app = buildApp(orm);
     const cookies = await login(app, "root", "root-password-1");
 
@@ -81,7 +81,7 @@ test("updateEmailSettings: persists config and masks secret keys on the next rea
 test("updateEmailSettings: blank/masked secret on re-submit keeps the previously stored secret (contract §8 rule)", async () => {
   const orm = await makeOrm();
   try {
-    await makeUser(orm, { username: "root", password: "root-password-1", role: "superadmin" });
+    await makeUser(orm, { username: "root", password: "root-password-1", isSuperadmin: true });
     const app = buildApp(orm);
     const cookies = await login(app, "root", "root-password-1");
 
@@ -133,7 +133,7 @@ test("updateEmailSettings: blank/masked secret on re-submit keeps the previously
 test("email suppressions: create is idempotent by normalized address, list/delete round-trip", async () => {
   const orm = await makeOrm();
   try {
-    await makeUser(orm, { username: "root", password: "root-password-1", role: "superadmin" });
+    await makeUser(orm, { username: "root", password: "root-password-1", isSuperadmin: true });
     const app = buildApp(orm);
     const cookies = await login(app, "root", "root-password-1");
 
@@ -192,7 +192,7 @@ test("testEmailSettings: dispatches through the real SMTP transport -- always 20
   // path is wired without depending on an actual reachable mail server in this test environment.
   const orm = await makeOrm();
   try {
-    await makeUser(orm, { username: "root", password: "root-password-1", role: "superadmin" });
+    await makeUser(orm, { username: "root", password: "root-password-1", isSuperadmin: true });
     const app = buildApp(orm);
     const cookies = await login(app, "root", "root-password-1");
 

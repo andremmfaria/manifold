@@ -181,7 +181,7 @@ export function createConnectionsHandlers(deps: HandlerDeps): { routes: HandlerR
     void (async () => {
       const user = req.authUser!;
       const em: EntityManager = req.authEm!;
-      const scope = await getAccessibleScope(em, user.id);
+      const scope = await getAccessibleScope(em, user.id, "connections", "R");
 
       const rows = await em.find(ProviderConnection, { user: { $in: [...scope] } } as never, {
         fields: ["id", "user"] as never,
@@ -282,7 +282,7 @@ export function createConnectionsHandlers(deps: HandlerDeps): { routes: HandlerR
       if (scopeRow === null) {
         throw new OutOfScopeError();
       }
-      const scope = await getAccessibleScope(em, user.id);
+      const scope = await getAccessibleScope(em, user.id, "connections", "R");
       assertInScope(scope, scopeRow.ownerId);
 
       const connection = await withUserDek(em, scopeRow.ownerId, secretKey, (ownerEm) =>
@@ -522,7 +522,7 @@ export function createConnectionsHandlers(deps: HandlerDeps): { routes: HandlerR
       if (scopeRow === null) {
         throw new OutOfScopeError();
       }
-      const scope = await getAccessibleScope(em, user.id);
+      const scope = await getAccessibleScope(em, user.id, "connections", "R");
       assertInScope(scope, scopeRow.ownerId);
 
       const limit = req.query.limit !== undefined ? Number(req.query.limit) : undefined;

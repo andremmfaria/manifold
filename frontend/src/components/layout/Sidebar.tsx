@@ -88,13 +88,13 @@ function nameFor(
 
 export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
   const auth = useAuth()
-  // Superadmin manages users/system only — no access to financial data (the financial
-  // endpoints 403 for that role), so don't surface those links.
-  const isSuperadmin = auth.role === 'superadmin'
+  const isSuperadmin = auth.isSuperadmin
 
-  // Alarms endpoint 403s for superadmin (no financial-data access), so only fetch
-  // the firing count for members — same query key/cache as the Alarms list page.
-  const { data: alarmsData } = useAlarms(!isSuperadmin)
+  // Phase I.5 deleted the `_forbid_superadmin` 403 gate: superadmin is now a normal data user,
+  // same as anyone else, subject only to the same per-resource-group scope as everybody (their
+  // own data is always in full RW scope). Financial nav items and the alarms firing-count fetch
+  // are no longer conditioned on isSuperadmin.
+  const { data: alarmsData } = useAlarms(true)
   const firingCount = alarmsData?.filter((a) => a.state === 'firing').length ?? 0
 
   return (
@@ -142,17 +142,13 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
           item={{ to: '/', label: 'Overview', icon: LayoutDashboard, exact: true }}
           collapsed={collapsed}
         />
-        {/* Superadmin has no financial-data access (see role comment above), so the
-            financial nav items aren't shown for that role — matches existing RBAC,
-            unchanged by this shell pass. */}
-        {!isSuperadmin &&
-          memberItems.map((item) => (
-            <NavLink
-              key={item.to}
-              item={item.to === '/alarms' ? { ...item, badgeCount: firingCount } : item}
-              collapsed={collapsed}
-            />
-          ))}
+        {memberItems.map((item) => (
+          <NavLink
+            key={item.to}
+            item={item.to === '/alarms' ? { ...item, badgeCount: firingCount } : item}
+            collapsed={collapsed}
+          />
+        ))}
       </nav>
 
       {/* Footer: single Settings entry (comp) — replaces the previously scattered

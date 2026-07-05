@@ -42,7 +42,7 @@ export function createSyncHandlers(_deps: HandlerDeps): { routes: HandlerRoute[]
     void (async () => {
       const user = req.authUser!;
       const em = req.authEm!;
-      const scope = [...(await getAccessibleScope(em, user.id))];
+      const scope = [...(await getAccessibleScope(em, user.id, "connections", "R"))];
 
       const runs = await em.find(
         SyncRun,
@@ -57,7 +57,7 @@ export function createSyncHandlers(_deps: HandlerDeps): { routes: HandlerRoute[]
     void (async () => {
       const user = req.authUser!;
       const em = req.authEm!;
-      const scope = [...(await getAccessibleScope(em, user.id))];
+      const scope = [...(await getAccessibleScope(em, user.id, "connections", "R"))];
       const syncRunId = String(req.params.sync_run_id);
 
       const run = await em.findOne(SyncRun, {

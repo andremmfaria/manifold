@@ -98,13 +98,17 @@ test("mergeIdentities: accounts belonging to different owners is 422 accounts_mu
     const seededA = await seedTwoAccounts(orm, ownerA);
     const seededB = await seedTwoAccounts(orm, ownerB);
 
-    // Grant ownerA read access to ownerB's accounts too, so BOTH accounts are in scope --
+    // Grant ownerA RW access to ownerB's identities too, so BOTH accounts are in scope --
     // otherwise the scope check (404-not-403) fires first, masking the 422 this test targets.
+    // RW, not R: mergeIdentities is a write op (Phase I.5's per-resource-group scope requires RW
+    // for merge/unmerge/dismiss-suggestion, matching the design's "destructive confirm for
+    // Identities RW").
     const grantEm = orm.em.fork();
     grantEm.create(AccountAccess, {
       ownerUser: grantEm.getReference(User, ownerB.id),
       granteeUser: grantEm.getReference(User, ownerA.id),
-      role: "viewer",
+      resourceGroup: "identities",
+      level: "RW",
       grantedAt: new Date(),
     });
     await grantEm.flush();

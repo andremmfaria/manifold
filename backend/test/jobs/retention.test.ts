@@ -52,7 +52,7 @@ test("golden case 14: sync_runs retention deletes only old, non-active rows -- q
     const em = orm.em.fork();
     const user = await createUser(
       em,
-      { username: "alice", password: "pw123456", role: "regular" },
+      { username: "alice", password: "pw123456" },
       SECRET_KEY,
     );
     const connection = await withUserDek(em, user.id, SECRET_KEY, async (ownerEm) => {
@@ -107,7 +107,7 @@ test("golden case 14: notification_deliveries/alarm_evaluation_results/predicted
     const em = orm.em.fork();
     const user = await createUser(
       em,
-      { username: "bob", password: "pw123456", role: "regular" },
+      { username: "bob", password: "pw123456" },
       SECRET_KEY,
     );
     await em.flush();

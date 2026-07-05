@@ -152,7 +152,8 @@ test("listNotificationDeliveries: scoped fan-out via AccountAccess grant, filter
     grantEm.create(AccountAccess, {
       ownerUser: grantEm.getReference(User, owner.id),
       granteeUser: grantEm.getReference(User, grantee.id),
-      role: "viewer",
+      resourceGroup: "notifiers",
+      level: "R",
       grantedAt: new Date(),
     });
     await grantEm.flush();

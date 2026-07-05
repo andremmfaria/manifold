@@ -97,7 +97,7 @@ test("getRecurrenceProfile: owner reads decrypted fields; a non-granting strange
   }
 });
 
-test("listRecurrenceProfiles: scoped fan-out via AccountAccess grant; superadmin is forbidden", async () => {
+test("listRecurrenceProfiles: scoped fan-out via AccountAccess grant; superadmin sees only their own (empty) scope", async () => {
   const orm = await makeOrm();
   try {
     const owner = await makeUser(orm, { username: "rplo1", password: "rplo1-password-1" });
@@ -106,7 +106,7 @@ test("listRecurrenceProfiles: scoped fan-out via AccountAccess grant; superadmin
     const admin = await makeUser(orm, {
       username: "rpla1",
       password: "rpla1-password-1",
-      role: "superadmin",
+      isSuperadmin: true,
     });
 
     await seedProfile(orm, owner, "Owner Sub");
@@ -116,7 +116,8 @@ test("listRecurrenceProfiles: scoped fan-out via AccountAccess grant; superadmin
     grantEm.create(AccountAccess, {
       ownerUser: grantEm.getReference(User, owner.id),
       granteeUser: grantEm.getReference(User, grantee.id),
-      role: "viewer",
+      resourceGroup: "recurrence_profiles",
+      level: "R",
       grantedAt: new Date(),
     });
     await grantEm.flush();
@@ -129,14 +130,18 @@ test("listRecurrenceProfiles: scoped fan-out via AccountAccess grant; superadmin
     assert.equal(body.total, 1);
     assert.equal(body.items[0]!.label, "Owner Sub");
 
+    // Phase I.5: superadmin is now a normal data user -- the `_forbid_superadmin`-style 403 gate
+    // this handler had is deleted (plan §9 item 5). With no recurrence profiles of their own and
+    // no grants, a superadmin sees an empty list, not a 403.
     const adminCookies = await login(app, "rpla1", "rpla1-password-1");
-    const forbidden = await request(app, {
+    const asAdmin = await request(app, {
       method: "GET",
       path: "/api/v1/recurrence-profiles",
       cookies: adminCookies,
     });
-    assert.equal(forbidden.status, 403);
-    assert.deepEqual(forbidden.body, { detail: { error: "forbidden" } });
+    assert.equal(asAdmin.status, 200);
+    const adminBody = asAdmin.body as { items: unknown[]; total: number };
+    assert.equal(adminBody.total, 0);
   } finally {
     await orm.close();
   }

@@ -16,7 +16,7 @@ export const settingsAdminIndexRoute = createRoute({
     if (!context.auth.isAuthenticated)
       throw redirect({ to: '/login', search: { redirect: location.href } })
     if (context.auth.mustChangePassword) throw redirect({ to: '/change-password' })
-    if (context.auth.role !== 'superadmin') throw redirect({ to: '/settings/personal' })
+    if (!context.auth.isSuperadmin) throw redirect({ to: '/settings/personal' })
     throw redirect({ to: '/settings/admin/users' })
   },
   component: () => <AppShell />,

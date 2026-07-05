@@ -75,7 +75,7 @@ test("F6: em.fork() per owner boundary prevents identity-map DEK leakage across 
     const userA = usersEm.create(User, {
       username: "owner-a",
       passwordHash: "x",
-      role: "member",
+      isSuperadmin: false,
       isActive: true,
       mustChangePassword: false,
       encryptedDek: Buffer.alloc(0),
@@ -85,7 +85,7 @@ test("F6: em.fork() per owner boundary prevents identity-map DEK leakage across 
     const userB = usersEm.create(User, {
       username: "owner-b",
       passwordHash: "x",
-      role: "member",
+      isSuperadmin: false,
       isActive: true,
       mustChangePassword: false,
       encryptedDek: Buffer.alloc(0),

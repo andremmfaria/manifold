@@ -12,6 +12,8 @@ import type { CreateUserInput } from "../domain/users.js";
 export interface CreateUserCliParams {
   username: string;
   password: string;
+  /** CLI-facing surface stays `--role regular|superadmin` (parity with Python's command shape) --
+   *  translated to the domain layer's `isSuperadmin` boolean here (Phase I.5). */
   role: "regular" | "superadmin";
   mustChangePassword: boolean;
 }
@@ -25,9 +27,9 @@ export async function runCreateUser(
   const input: CreateUserInput = {
     username: params.username,
     password: params.password,
-    role: params.role,
+    isSuperadmin: params.role === "superadmin",
     mustChangePassword: params.mustChangePassword,
   };
   const user = await createUser(em, input, secretKey);
-  return { username: user.username, role: user.role };
+  return { username: user.username, role: user.isSuperadmin ? "superadmin" : "regular" };
 }

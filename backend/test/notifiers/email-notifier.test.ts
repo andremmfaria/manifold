@@ -42,7 +42,7 @@ test("golden case 20: EmailNotifier.send checks suppression BEFORE reaching the 
     const em = orm.em.fork();
     const user = await createUser(
       em,
-      { username: "alice", password: "pw123456", role: "regular" },
+      { username: "alice", password: "pw123456" },
       SECRET_KEY,
     );
 
@@ -117,7 +117,7 @@ test("EmailNotifier.send: address matching is case-insensitive and trims whitesp
     const em = orm.em.fork();
     const user = await createUser(
       em,
-      { username: "bob", password: "pw123456", role: "regular" },
+      { username: "bob", password: "pw123456" },
       SECRET_KEY,
     );
     await withMasterDek(SECRET_KEY, async () => {

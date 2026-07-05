@@ -38,13 +38,11 @@ export async function makeUser(
     {
       username: overrides.username ?? `user-${Math.random().toString(36).slice(2)}`,
       password: overrides.password ?? "correct horse battery staple",
-      // NOTE (flagged, not "fixed" elsewhere): the contract's `Role` enum is exactly
-      // `"regular" | "superadmin"` (matches the live Python `cli.py --role` choices) --
-      // `test/middleware/test-helpers.ts::makeUser` defaults to `"member"` instead, which is a
-      // harmless fixture-only string there (F0's own tests never round-trip a user through
-      // openapi-validator's response validation), but WOULD 500 here, since this suite exercises
-      // the real contract-validated app. Defaulting to `"regular"` for this suite's fixtures.
-      role: overrides.role ?? "regular",
+      // Phase I.5: `role` string replaced by `isSuperadmin` boolean. Open item 3 (plan EXECUTION
+      // STATUS): `test/middleware/test-helpers.ts::makeUser` used to default to the invalid
+      // fixture-only string `"member"` (not a real Role enum value) -- both helpers now share the
+      // same `isSuperadmin: false` default, closing that hygiene gap.
+      isSuperadmin: overrides.isSuperadmin ?? false,
       email: overrides.email ?? null,
       firstName: overrides.firstName ?? null,
       lastName: overrides.lastName ?? null,

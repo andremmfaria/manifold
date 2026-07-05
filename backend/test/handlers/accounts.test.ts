@@ -142,7 +142,8 @@ test("listAccounts: fans out across an AccountAccess grant -- a grantee sees BOT
     grantEm.create(AccountAccess, {
       ownerUser: grantEm.getReference(User, owner.id),
       granteeUser: grantEm.getReference(User, grantee.id),
-      role: "viewer",
+      resourceGroup: "accounts",
+      level: "R",
       grantedAt: new Date(),
     });
     await grantEm.flush();
@@ -295,14 +296,14 @@ test("getAccountDirectDebits/getAccountStandingOrders/getAccountPendingTransacti
   }
 });
 
-test("getAccountRecurrenceProfiles: superadmin gets 403 financial_data_forbidden regardless of account_id", async () => {
+test("getAccountRecurrenceProfiles: superadmin with no grant gets 404 (out of scope), same as any other ungranted user -- 403 gate deleted in Phase I.5", async () => {
   const orm = await makeOrm();
   try {
     const owner = await makeUser(orm, { username: "rpowner", password: "rpowner-password-1" });
     const admin = await makeUser(orm, {
       username: "rpadmin",
       password: "rpadmin-password-1",
-      role: "superadmin",
+      isSuperadmin: true,
     });
     const account = await seedAccount(orm, owner);
     const em = orm.em.fork();
@@ -317,25 +318,25 @@ test("getAccountRecurrenceProfiles: superadmin gets 403 financial_data_forbidden
 
     const app = buildApp(orm);
 
+    // Phase I.5: superadmin is now a normal data user with no automatic access to a peer's
+    // financial data -- the old `_forbid_superadmin`-style 403 gate this handler had is deleted
+    // (plan §9 item 5 / manifold-rbac-model memory doc). Without an explicit AccountAccess grant,
+    // a superadmin gets the SAME 404-not-403 out-of-scope response any other ungranted caller
+    // would, indistinguishable from a nonexistent account_id.
     const adminCookies = await login(app, "rpadmin", "rpadmin-password-1");
     const asAdmin = await request(app, {
       method: "GET",
       path: `/api/v1/accounts/${account.id}/recurrence-profiles`,
       cookies: adminCookies,
     });
-    assert.equal(asAdmin.status, 403);
-    assert.equal(
-      (asAdmin.body as { detail: { error: string } }).detail.error,
-      "financial_data_forbidden",
-    );
+    assert.equal(asAdmin.status, 404);
 
-    // Even a nonexistent account_id -- the role check runs first, per accounts.py's ordering.
     const asAdminUnknown = await request(app, {
       method: "GET",
       path: `/api/v1/accounts/${crypto.randomUUID()}/recurrence-profiles`,
       cookies: adminCookies,
     });
-    assert.equal(asAdminUnknown.status, 403);
+    assert.equal(asAdminUnknown.status, 404);
 
     const ownerCookies = await login(app, "rpowner", "rpowner-password-1");
     const asOwner = await request(app, {

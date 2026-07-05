@@ -50,11 +50,6 @@ class NotifierHttpError extends Error {
   }
 }
 
-function forbidSuperadmin(user: { role: string }): void {
-  if (user.role === "superadmin") {
-    throw new ForbiddenError("forbidden");
-  }
-}
 
 function iso(v: Date | null | undefined): string | undefined {
   return v === null || v === undefined ? undefined : v.toISOString();
@@ -100,7 +95,10 @@ async function findNotifierOwnerId(em: EntityManager, notifierId: string): Promi
   return row === null ? null : resolveOwnerUserId(row);
 }
 
-/** Port of `notifiers.py::_notifier_owner_or_404` + `_check_scope` combined. */
+/** Port of `notifiers.py::_notifier_owner_or_404` + `_check_scope` combined. Hardcodes `"R"`:
+ *  write callers additionally call `requireExactOwner` below, which is a STRICTER check than any
+ *  `"RW"` peer grant could satisfy (notifier writes are owner-only, never delegatable), so `"R"`
+ *  here is correct and sufficient for both read and write callers. */
 async function requireNotifierScope(
   em: EntityManager,
   currentUserId: string,
@@ -110,7 +108,7 @@ async function requireNotifierScope(
   if (ownerId === null) {
     throw new OutOfScopeError();
   }
-  const scope = await getAccessibleScope(em, currentUserId);
+  const scope = await getAccessibleScope(em, currentUserId, "notifiers", "R");
   assertInScope(scope, ownerId);
   return ownerId;
 }
@@ -164,11 +162,10 @@ export function createNotifiersHandlers(deps: HandlerDeps): { routes: HandlerRou
   const listNotifiers: RequestHandler = (req, res, next) => {
     void (async () => {
       const user = req.authUser!;
-      forbidSuperadmin(user);
       const em = req.authEm!;
       const { page, pageSize } = getPageParams(req);
 
-      const scope = await getAccessibleScope(em, user.id);
+      const scope = await getAccessibleScope(em, user.id, "notifiers", "R");
       const scopeIds = [...scope];
       const total = await em.count(NotifierConfig, { user: { $in: scopeIds } } as never);
       const pageRows = await em.find(NotifierConfig, { user: { $in: scopeIds } } as never, {
@@ -197,7 +194,6 @@ export function createNotifiersHandlers(deps: HandlerDeps): { routes: HandlerRou
   const createNotifier: RequestHandler = (req, res, next) => {
     void (async () => {
       const user = req.authUser!;
-      forbidSuperadmin(user);
       const em = req.authEm!;
       const body = req.body as {
         name: string;
@@ -230,7 +226,6 @@ export function createNotifiersHandlers(deps: HandlerDeps): { routes: HandlerRou
   const getNotifier: RequestHandler = (req, res, next) => {
     void (async () => {
       const user = req.authUser!;
-      forbidSuperadmin(user);
       const em = req.authEm!;
       const notifierId = String(req.params.notifier_id);
       const ownerId = await requireNotifierScope(em, user.id, notifierId);
@@ -248,7 +243,6 @@ export function createNotifiersHandlers(deps: HandlerDeps): { routes: HandlerRou
   const updateNotifier: RequestHandler = (req, res, next) => {
     void (async () => {
       const user = req.authUser!;
-      forbidSuperadmin(user);
       const em = req.authEm!;
       const notifierId = String(req.params.notifier_id);
       const ownerId = await requireNotifierScope(em, user.id, notifierId);
@@ -298,7 +292,6 @@ export function createNotifiersHandlers(deps: HandlerDeps): { routes: HandlerRou
   const deleteNotifier: RequestHandler = (req, res, next) => {
     void (async () => {
       const user = req.authUser!;
-      forbidSuperadmin(user);
       const em = req.authEm!;
       const notifierId = String(req.params.notifier_id);
       const ownerId = await requireNotifierScope(em, user.id, notifierId);
@@ -328,7 +321,6 @@ export function createNotifiersHandlers(deps: HandlerDeps): { routes: HandlerRou
   const testNotifier: RequestHandler = (req, res, next) => {
     void (async () => {
       const user = req.authUser!;
-      forbidSuperadmin(user);
       const em = req.authEm!;
       const notifierId = String(req.params.notifier_id);
       const ownerId = await requireNotifierScope(em, user.id, notifierId);
@@ -342,7 +334,6 @@ export function createNotifiersHandlers(deps: HandlerDeps): { routes: HandlerRou
   const listNotifierDeliveries: RequestHandler = (req, res, next) => {
     void (async () => {
       const user = req.authUser!;
-      forbidSuperadmin(user);
       const em = req.authEm!;
       const notifierId = String(req.params.notifier_id);
       const ownerId = await requireNotifierScope(em, user.id, notifierId);

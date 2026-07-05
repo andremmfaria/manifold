@@ -27,7 +27,7 @@ async function seedUserAndConnection(em: import("@mikro-orm/core").EntityManager
   const user = em.create(User, {
     username: `user-${crypto.randomUUID()}`,
     passwordHash: "x",
-    role: "member",
+    isSuperadmin: false,
     isActive: true,
     mustChangePassword: false,
     encryptedDek: Buffer.alloc(0),

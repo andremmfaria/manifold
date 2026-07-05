@@ -54,7 +54,8 @@ test("listSyncRuns: fans out across an AccountAccess grant", async () => {
     grantEm.create(AccountAccess, {
       ownerUser: grantEm.getReference(User, owner.id),
       granteeUser: grantEm.getReference(User, grantee.id),
-      role: "viewer",
+      resourceGroup: "connections",
+      level: "R",
       grantedAt: new Date(),
     });
     await grantEm.flush();

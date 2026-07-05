@@ -66,7 +66,6 @@ export async function makeUser(em: EntityManager): Promise<TestUser> {
   const user = em.create(User, {
     username: `user-${crypto.randomUUID()}`,
     passwordHash: "x",
-    role: "regular",
     isActive: true,
     mustChangePassword: false,
     encryptedDek,

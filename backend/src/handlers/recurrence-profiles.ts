@@ -21,11 +21,6 @@ import { withUserDek } from "../auth/dek.js";
 import { RecurrenceProfile } from "../entities/recurring.js";
 import { route, type HandlerDeps, type HandlerRoute } from "./route-types.js";
 
-function forbidSuperadmin(user: { role: string }): void {
-  if (user.role === "superadmin") {
-    throw new ForbiddenError("forbidden");
-  }
-}
 
 function iso(v: Date | null | undefined): string | undefined {
   return v === null || v === undefined ? undefined : v.toISOString();
@@ -106,11 +101,10 @@ export function createRecurrenceProfilesHandlers(deps: HandlerDeps): { routes: H
   const listRecurrenceProfiles: RequestHandler = (req, res, next) => {
     void (async () => {
       const user = req.authUser!;
-      forbidSuperadmin(user);
       const em: EntityManager = req.authEm!;
       const { page, pageSize } = getPageParams(req);
 
-      const scope = await getAccessibleScope(em, user.id);
+      const scope = await getAccessibleScope(em, user.id, "recurrence_profiles", "R");
       const scopeIds = [...scope];
       const { sql, params } = buildOwnerSql(scopeIds, {});
 
@@ -145,11 +139,10 @@ export function createRecurrenceProfilesHandlers(deps: HandlerDeps): { routes: H
   const getRecurrenceProfile: RequestHandler = (req, res, next) => {
     void (async () => {
       const user = req.authUser!;
-      forbidSuperadmin(user);
       const em: EntityManager = req.authEm!;
       const profileId = String(req.params.profile_id);
 
-      const scope = await getAccessibleScope(em, user.id);
+      const scope = await getAccessibleScope(em, user.id, "recurrence_profiles", "R");
       const scopeIds = [...scope];
       const { sql, params } = buildOwnerSql(scopeIds, { profileId });
       const rows = (await em.getConnection().execute(sql, params)) as OwnerRow[];

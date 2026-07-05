@@ -5,24 +5,39 @@
  * will build). The 404-not-403 rule lives here too (`assertInScope`/`OutOfScopeError`): a resource
  * outside the caller's scope must read as "doesn't exist", never "exists but forbidden", so an
  * unauthorized caller can't distinguish "not mine" from "not real".
+ *
+ * Phase I.5 (plan §9 item 5): `getAccessibleScope` is now per-(resource_group, level) rather than
+ * one flat whole-account scope -- `resourceGroup` and `requiredLevel` are REQUIRED parameters
+ * (not optional/defaulted) so every call site must be updated deliberately, not silently left on
+ * an old default; TypeScript enforces this across every handler at compile time.
  */
 import type { EntityManager } from "@mikro-orm/core";
 
+import type { AccessLevel, ResourceGroup } from "../entities/users.js";
 import { AccountAccess } from "../entities/users.js";
 import { withUserDek } from "./dek.js";
 import { OutOfScopeError } from "./errors.js";
 
 /**
- * Port of `get_accessible_scope`: the caller's own id plus every owner who has granted the caller
- * access via `AccountAccess` (`account_access.grantee_user_id -> owner_user_id`). Returns a `Set`
- * (Python returns a `set[str]`) of owner-user-id strings.
+ * Port of `get_accessible_scope`, extended for Phase I.5's per-resource-group R/RW model: the
+ * caller's own id (always full RW on their own data, regardless of any grant) plus every owner
+ * who has granted the caller `resourceGroup` access at >= `requiredLevel` via `AccountAccess`.
+ * `R` is satisfied by either an `R` or `RW` grant; `RW` requires an `RW` grant specifically.
+ * Returns a `Set` of owner-user-id strings.
  */
 export async function getAccessibleScope(
   em: EntityManager,
   currentUserId: string,
+  resourceGroup: ResourceGroup,
+  requiredLevel: AccessLevel,
 ): Promise<Set<string>> {
   const scope = new Set<string>([currentUserId]);
-  const grants = await em.find(AccountAccess, { granteeUser: currentUserId });
+  const levels: AccessLevel[] = requiredLevel === "R" ? ["R", "RW"] : ["RW"];
+  const grants = await em.find(AccountAccess, {
+    granteeUser: currentUserId,
+    resourceGroup,
+    level: { $in: levels },
+  });
   for (const grant of grants) {
     scope.add(String(grant.ownerUser.id));
   }

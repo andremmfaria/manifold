@@ -28,7 +28,7 @@ export function SettingsTabs({ section }: { section: 'personal' | 'admin' }) {
   const auth = useAuth()
   const navigate = useNavigate()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
-  const isSuperadmin = auth.role === 'superadmin'
+  const isSuperadmin = auth.isSuperadmin
 
   const items = section === 'personal' ? PERSONAL_TABS : ADMIN_TABS
   const activeKey = items.find((t) => pathname.startsWith(t.to))?.key ?? items[0].key

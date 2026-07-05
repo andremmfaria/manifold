@@ -4,7 +4,6 @@ import { toast } from 'sonner'
 import { AppShell } from '@/components/layout/AppShell'
 import type { AuthContextValue } from '@/features/auth/AuthProvider'
 import { useUser, useUpdateUser, useDeleteUser } from '@/features/users/useUsers'
-import { Role } from '@/generated/models'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -42,14 +41,17 @@ export const settingsUserDetailRoute = createRoute({
     if (!context.auth.isAuthenticated)
       throw redirect({ to: '/login', search: { redirect: location.href } })
     if (context.auth.mustChangePassword) throw redirect({ to: '/change-password' })
-    if (context.auth.role !== 'superadmin') throw redirect({ to: '/settings/personal' })
+    if (!context.auth.isSuperadmin) throw redirect({ to: '/settings/personal' })
   },
   component: UserDetailPage,
 })
 
-// Phase G task 4 fix: the real contract's `Role` enum is exactly `regular | superadmin` (see
-// generated/models/role.ts) — this used to be `user | admin | superadmin`.
-const ROLE_OPTIONS = [Role.regular, Role.superadmin] as const
+// Phase I.5: the flat `Role` enum is gone from the contract, replaced by an additive
+// `is_superadmin: boolean` on `User`. "Regular"/"Superadmin" are UI-only labels.
+const ROLE_OPTIONS = [
+  { label: 'Regular', value: false },
+  { label: 'Superadmin', value: true },
+] as const
 
 function UserDetailPage() {
   const { userId } = useParams({ from: '/settings/users/$userId' })
@@ -59,7 +61,7 @@ function UserDetailPage() {
 
   // Edit form state — seeded from fetched user when it arrives.
   const [editOpen, setEditOpen] = useState(false)
-  const [editRole, setEditRole] = useState<Role>(Role.regular)
+  const [editIsSuperadmin, setEditIsSuperadmin] = useState(false)
   const [editFirstName, setEditFirstName] = useState('')
   const [editLastName, setEditLastName] = useState('')
   const [editIsActive, setEditIsActive] = useState(true)
@@ -69,7 +71,7 @@ function UserDetailPage() {
 
   function openEdit() {
     if (!user) return
-    setEditRole(user.role)
+    setEditIsSuperadmin(user.is_superadmin)
     setEditFirstName(user.first_name ?? '')
     setEditLastName(user.last_name ?? '')
     setEditIsActive(user.is_active)
@@ -112,7 +114,7 @@ function UserDetailPage() {
   function handleEditSubmit(e: React.FormEvent) {
     e.preventDefault()
     updateUser.mutate({
-      role: editRole,
+      is_superadmin: editIsSuperadmin,
       first_name: editFirstName || undefined,
       last_name: editLastName || undefined,
       is_active: editIsActive,
@@ -161,9 +163,7 @@ function UserDetailPage() {
                 <h1 className="text-2xl font-bold tracking-tight text-foreground">
                   {user.username}
                 </h1>
-                <Badge variant="secondary" className="capitalize">
-                  {user.role}
-                </Badge>
+                <Badge variant="secondary">{user.is_superadmin ? 'Superadmin' : 'Regular'}</Badge>
                 <Badge variant={user.is_active ? 'default' : 'outline'}>
                   {user.is_active ? 'Active' : 'Inactive'}
                 </Badge>
@@ -237,9 +237,7 @@ function UserDetailPage() {
               <div className="flex justify-between border-b border-border pb-2">
                 <dt className="text-muted-foreground">Role</dt>
                 <dd>
-                  <Badge variant="secondary" className="capitalize">
-                    {user.role}
-                  </Badge>
+                  <Badge variant="secondary">{user.is_superadmin ? 'Superadmin' : 'Regular'}</Badge>
                 </dd>
               </div>
               <div className="flex justify-between border-b border-border pb-2">
@@ -278,14 +276,17 @@ function UserDetailPage() {
               )}
               <div className="space-y-1.5">
                 <Label htmlFor="edit-role">Role</Label>
-                <Select value={editRole} onValueChange={(v) => setEditRole(v as Role)}>
+                <Select
+                  value={editIsSuperadmin ? 'true' : 'false'}
+                  onValueChange={(v) => setEditIsSuperadmin(v === 'true')}
+                >
                   <SelectTrigger id="edit-role" className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     {ROLE_OPTIONS.map((r) => (
-                      <SelectItem key={r} value={r} className="capitalize">
-                        {r.charAt(0).toUpperCase() + r.slice(1)}
+                      <SelectItem key={r.label} value={r.value ? 'true' : 'false'}>
+                        {r.label}
                       </SelectItem>
                     ))}
                   </SelectContent>

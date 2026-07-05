@@ -11,7 +11,9 @@ model User {
   email?: string;
   first_name?: string;
   last_name?: string;
-  role: Role;
+  /** Phase I.5 (plan §9 item 5): replaces the legacy `role: Role` string. Superadmin is now an
+   * additive capability flag on an otherwise-normal user, not a separate identity. */
+  is_superadmin: boolean;
   is_active: boolean;
   must_change_password: boolean;
   created_at: utcDateTime;
@@ -20,7 +22,7 @@ model User {
 model UserCreateRequest {
   username: string;
   password: string;
-  role: Role;
+  is_superadmin: boolean = false;
   email?: string;
   first_name?: string;
   last_name?: string;
@@ -29,7 +31,7 @@ model UserCreateRequest {
 
 model UserUpdateRequest {
   is_active?: boolean;
-  role?: Role;
+  is_superadmin?: boolean;
   first_name?: string;
   last_name?: string;
   must_change_password?: boolean;
@@ -42,13 +44,35 @@ model UserLookupResponse {
   last_name?: string;
 }
 
-/** Ground truth: `AccountAccess.role` is a free-text `String(32)` column with no DB CHECK
- * constraint and no code-level enum today (domain/ownership.py's `get_accessible_scope` grants
- * full read access on ANY grant row regardless of this value) — kept as `string`, not an enum,
- * to match reality. Integration tests use `"viewer"` as an example value. */
+/** Phase I.5 (plan §9 item 5): the 11 resource groups a grant can cover, one row per
+ * (owner, grantee, resource_group) rather than one whole-account `role` per (owner, grantee).
+ * Matches `backend/src/entities/users.ts`'s `RESOURCE_GROUPS` exactly -- see that file's doc
+ * comment for the grouping rationale (notification_deliveries folds under notifiers, sync_runs
+ * folds under connections, dashboard is excluded as a cross-group summary view). */
+enum ResourceGroup {
+  accounts,
+  transactions,
+  cards,
+  connections,
+  alarms,
+  notifiers,
+  direct_debits,
+  standing_orders,
+  identities,
+  events,
+  recurrence_profiles,
+}
+
+/** R = read-only, RW = read+write, on the given resource group's data. */
+enum AccessLevel {
+  R,
+  RW,
+}
+
 model AccessGrantCreateRequest {
   grantee_user_id: string;
-  role: string;
+  resource_group: ResourceGroup;
+  level: AccessLevel;
 }
 
 model AccessGrantResponse {
@@ -56,7 +80,8 @@ model AccessGrantResponse {
   owner_user_id: string;
   grantee_user_id: string;
   grantee_username: string;
-  role: string;
+  resource_group: ResourceGroup;
+  level: AccessLevel;
   granted_at: utcDateTime;
   granted_by?: string;
 }

@@ -71,7 +71,7 @@ export function createDirectDebitsHandlers(deps: HandlerDeps): { routes: Handler
     void (async () => {
       const user = req.authUser!;
       const em = req.authEm!;
-      const scope = await getAccessibleScope(em, user.id);
+      const scope = await getAccessibleScope(em, user.id, "direct_debits", "R");
 
       const ownerByAccount = await accountOwnerMap(em, scope);
       const ddRows = await em.find(

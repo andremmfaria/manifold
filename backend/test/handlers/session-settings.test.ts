@@ -17,8 +17,8 @@ async function login(app: Express, username: string, password: string) {
 test("getSessionSettings: no row yet -> config default (900), superadmin-gated", async () => {
   const orm = await makeOrm();
   try {
-    await makeUser(orm, { username: "root", password: "root-password-1", role: "superadmin" });
-    await makeUser(orm, { username: "reg", password: "reg-password-1", role: "regular" });
+    await makeUser(orm, { username: "root", password: "root-password-1", isSuperadmin: true });
+    await makeUser(orm, { username: "reg", password: "reg-password-1" });
     const app = buildApp(orm);
 
     const rootCookies = await login(app, "root", "root-password-1");
@@ -46,7 +46,7 @@ test("getSessionSettings: no row yet -> config default (900), superadmin-gated",
 test("updateSessionSettings: upserts the row and getSessionSettings reflects it afterwards", async () => {
   const orm = await makeOrm();
   try {
-    await makeUser(orm, { username: "root", password: "root-password-1", role: "superadmin" });
+    await makeUser(orm, { username: "root", password: "root-password-1", isSuperadmin: true });
     const app = buildApp(orm);
     const cookies = await login(app, "root", "root-password-1");
 

@@ -27,7 +27,11 @@
     "test:jobs": "node --import tsx --test test/jobs/*.test.ts",
     "test:startup": "node --import tsx --test test/startup/*.test.ts",
     "test:cli": "node --import tsx --test test/cli/*.test.ts",
-    "schema-diff": "tsx scripts/schema-diff.ts"
+    "schema-diff": "tsx scripts/schema-diff.ts",
+    "migration:pending": "tsx scripts/migrate.ts pending",
+    "migration:list": "tsx scripts/migrate.ts list",
+    "migration:up": "tsx scripts/migrate.ts up",
+    "migration:down": "tsx scripts/migrate.ts down"
   },
   "dependencies": {
     "@aws-sdk/client-ses": "3.1079.0",
@@ -35,6 +39,7 @@
     "@mikro-orm/core": "7.1.5",
     "@mikro-orm/decorators": "7.1.5",
     "@mikro-orm/mariadb": "7.1.5",
+    "@mikro-orm/migrations": "^7.1.5",
     "@mikro-orm/postgresql": "7.1.5",
     "@mikro-orm/sqlite": "7.1.5",
     "argon2": "0.44.0",

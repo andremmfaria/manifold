@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest'
 interface FakeAuth {
   isAuthenticated: boolean
   mustChangePassword?: boolean
-  role?: string
+  isSuperadmin?: boolean
 }
 
 function runGuard(auth: FakeAuth, href = '/settings/admin/security-policy') {
@@ -23,7 +23,7 @@ function runGuard(auth: FakeAuth, href = '/settings/admin/security-policy') {
   if (auth.mustChangePassword) {
     return { redirect: '/change-password' }
   }
-  if (auth.role !== 'superadmin') {
+  if (!auth.isSuperadmin) {
     return { redirect: '/settings/personal' }
   }
   return null
@@ -39,12 +39,20 @@ describe('/settings/admin/security-policy route guard', () => {
   })
 
   it('redirects authenticated user with mustChangePassword to /change-password', () => {
-    const result = runGuard({ isAuthenticated: true, mustChangePassword: true, role: 'superadmin' })
+    const result = runGuard({
+      isAuthenticated: true,
+      mustChangePassword: true,
+      isSuperadmin: true,
+    })
     expect(result?.redirect).toBe('/change-password')
   })
 
-  it('redirects non-superadmin (member role) to /settings/personal', () => {
-    const result = runGuard({ isAuthenticated: true, mustChangePassword: false, role: 'member' })
+  it('redirects a non-superadmin to /settings/personal', () => {
+    const result = runGuard({
+      isAuthenticated: true,
+      mustChangePassword: false,
+      isSuperadmin: false,
+    })
     expect(result?.redirect).toBe('/settings/personal')
   })
 
@@ -52,7 +60,7 @@ describe('/settings/admin/security-policy route guard', () => {
     const result = runGuard({
       isAuthenticated: true,
       mustChangePassword: false,
-      role: 'superadmin',
+      isSuperadmin: true,
     })
     expect(result).toBeNull()
   })

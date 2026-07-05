@@ -65,7 +65,9 @@ export function decryptDek(encryptedDek: Buffer, secretKey: string): Buffer {
 export interface CreateUserInput {
   username: string;
   password: string;
-  role: string;
+  /** Phase I.5: replaces the legacy `role: "regular"|"superadmin"` string -- superadmin is now an
+   *  additive capability flag, not a separate user type. Defaults to `false` (a normal user). */
+  isSuperadmin?: boolean;
   email?: string | null;
   firstName?: string | null;
   lastName?: string | null;
@@ -95,7 +97,7 @@ export async function createUser(
     firstName: input.firstName ?? null,
     lastName: input.lastName ?? null,
     passwordHash,
-    role: input.role,
+    isSuperadmin: input.isSuperadmin ?? false,
     isActive: true,
     mustChangePassword: input.mustChangePassword ?? false,
     encryptedDek: encryptDek(dek, secretKey),
@@ -107,7 +109,7 @@ export async function createUser(
 }
 
 export async function countActiveSuperadmins(em: EntityManager): Promise<number> {
-  return em.count(User, { role: "superadmin", isActive: true });
+  return em.count(User, { isSuperadmin: true, isActive: true });
 }
 
 /**
@@ -117,7 +119,7 @@ export async function countActiveSuperadmins(em: EntityManager): Promise<number>
  * is deliberately not reused here, matching the Python source exactly).
  */
 export async function deactivateUser(em: EntityManager, user: User): Promise<void> {
-  if (user.role === "superadmin" && user.isActive && (await countActiveSuperadmins(em)) <= 1) {
+  if (user.isSuperadmin && user.isActive && (await countActiveSuperadmins(em)) <= 1) {
     throw new ConflictError("last active superadmin");
   }
   user.isActive = false;
@@ -128,7 +130,8 @@ export async function deactivateUser(em: EntityManager, user: User): Promise<voi
 
 export interface UpdateUserInput {
   isActive?: boolean | null;
-  role?: string | null;
+  /** Phase I.5: replaces the legacy `role` string. */
+  isSuperadmin?: boolean | null;
   firstName?: string | null;
   lastName?: string | null;
   mustChangePassword?: boolean | null;
@@ -139,6 +142,14 @@ export interface UpdateUserInput {
  * superadmin-gate, 404, serialization -- stay in Phase F1's handler). `is_active: false` routes
  * through `deactivateUser` (the last-superadmin guard applies); every other field is a plain
  * "set if provided" patch, matching Python's `if payload.x is not None` chain exactly.
+ *
+ * DELIBERATE IMPROVEMENT beyond straight parity (Phase I.5): Python's `update_user` never guarded
+ * `role` changes at all -- demoting the last superadmin via `PATCH role="regular"` was a silent,
+ * unguarded lockout path (confirmed by reading `backend-python-legacy/src/manifold/api/users.py`
+ * directly: only `is_active is False` calls `deactivate_user`'s guard). Since `isSuperadmin` is a
+ * plain boolean now (not a broader "role" concept that might carry other meanings), the same
+ * `countActiveSuperadmins`-based guard applies symmetrically here -- a low-risk, narrowly-scoped
+ * safety addition, not a new behavior Python users would have relied on differing from.
  */
 export async function updateUser(
   em: EntityManager,
@@ -149,11 +160,19 @@ export async function updateUser(
     await deactivateUser(em, user);
     return user;
   }
+  if (
+    input.isSuperadmin === false &&
+    user.isSuperadmin &&
+    user.isActive &&
+    (await countActiveSuperadmins(em)) <= 1
+  ) {
+    throw new ConflictError("last active superadmin");
+  }
   if (input.isActive !== undefined && input.isActive !== null) {
     user.isActive = input.isActive;
   }
-  if (input.role !== undefined && input.role !== null) {
-    user.role = input.role;
+  if (input.isSuperadmin !== undefined && input.isSuperadmin !== null) {
+    user.isSuperadmin = input.isSuperadmin;
   }
   if (input.firstName !== undefined && input.firstName !== null) {
     user.firstName = input.firstName;
@@ -246,7 +265,7 @@ export async function bootstrapSuperadminIfNeeded(
     {
       username: env.adminUsername,
       password: env.adminPassword,
-      role: "superadmin",
+      isSuperadmin: true,
       mustChangePassword: true,
     },
     secretKey,

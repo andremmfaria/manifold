@@ -32,12 +32,12 @@ test("evaluateAllActiveAlarms: evaluates only status=active alarms, grouped and 
     const em = orm.em.fork();
     const alice = await createUser(
       em,
-      { username: "alice", password: "pw123456", role: "regular" },
+      { username: "alice", password: "pw123456" },
       SECRET_KEY,
     );
     const bob = await createUser(
       em,
-      { username: "bob", password: "pw123456", role: "regular" },
+      { username: "bob", password: "pw123456" },
       SECRET_KEY,
     );
 

@@ -103,7 +103,7 @@ test("a token for a deactivated user 401s (matches deps.py: `not user.is_active`
     managed.isActive = false;
     await em.flush();
 
-    const token = await signTestAccessToken({ sub: user.id, role: user.role });
+    const token = await signTestAccessToken({ sub: user.id, isSuperadmin: user.isSuperadmin });
     const app = buildTestApp(orm);
     const res = await requestJson(app, {
       method: "GET",
@@ -120,7 +120,7 @@ test("a valid token grants access and opens the caller's own DEK context (bearer
   const orm = await makeOrm();
   try {
     const user = await makeUser(orm);
-    const token = await signTestAccessToken({ sub: user.id, role: user.role });
+    const token = await signTestAccessToken({ sub: user.id, isSuperadmin: user.isSuperadmin });
     const app = buildTestApp(orm);
     const res = await requestJson(app, {
       method: "GET",
@@ -139,7 +139,7 @@ test("a valid token via the access_token cookie also works (cookie takes priorit
   const orm = await makeOrm();
   try {
     const user = await makeUser(orm);
-    const token = await signTestAccessToken({ sub: user.id, role: user.role });
+    const token = await signTestAccessToken({ sub: user.id, isSuperadmin: user.isSuperadmin });
     const app = buildTestApp(orm);
     const res = await requestJson(app, {
       method: "GET",
@@ -161,7 +161,7 @@ test("must_change_password=true 403s a normal protected route", async () => {
   const orm = await makeOrm();
   try {
     const user = await makeUser(orm, { mustChangePassword: true });
-    const token = await signTestAccessToken({ sub: user.id, role: user.role });
+    const token = await signTestAccessToken({ sub: user.id, isSuperadmin: user.isSuperadmin });
     const app = buildTestApp(orm);
     const res = await requestJson(app, {
       method: "GET",
@@ -179,7 +179,7 @@ test("must_change_password=true still allows GET /auth/me (ground-truth: get_cur
   const orm = await makeOrm();
   try {
     const user = await makeUser(orm, { mustChangePassword: true });
-    const token = await signTestAccessToken({ sub: user.id, role: user.role });
+    const token = await signTestAccessToken({ sub: user.id, isSuperadmin: user.isSuperadmin });
     const app = buildTestApp(orm);
     const res = await requestJson(app, {
       method: "GET",
@@ -196,7 +196,7 @@ test("must_change_password=true still allows PATCH /auth/me/password", async () 
   const orm = await makeOrm();
   try {
     const user = await makeUser(orm, { mustChangePassword: true });
-    const token = await signTestAccessToken({ sub: user.id, role: user.role });
+    const token = await signTestAccessToken({ sub: user.id, isSuperadmin: user.isSuperadmin });
     const app = buildTestApp(orm);
     const res = await requestJson(app, {
       method: "PATCH",
@@ -214,7 +214,7 @@ test("must_change_password=false never triggers the gate", async () => {
   const orm = await makeOrm();
   try {
     const user = await makeUser(orm, { mustChangePassword: false });
-    const token = await signTestAccessToken({ sub: user.id, role: user.role });
+    const token = await signTestAccessToken({ sub: user.id, isSuperadmin: user.isSuperadmin });
     const app = buildTestApp(orm);
     const res = await requestJson(app, {
       method: "GET",

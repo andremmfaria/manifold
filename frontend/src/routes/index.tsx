@@ -59,8 +59,7 @@ function DashboardSection() {
 }
 
 function IndexPage() {
-  const { username, firstName, lastName, role } = useAuth()
-  const isSuperadmin = role === 'superadmin'
+  const { username, firstName, lastName } = useAuth()
   const displayName =
     firstName && lastName
       ? `${capitalize(firstName)} ${capitalize(lastName)}`
@@ -76,14 +75,14 @@ function IndexPage() {
             Hello {displayName}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {isSuperadmin
-              ? 'Financial observability foundation ready.'
-              : 'Overview of your connected accounts and active alarms.'}
+            Overview of your connected accounts and active alarms.
           </p>
         </div>
 
-        {/* Superadmin has no financial data — the API 403s; only members see the dashboard. */}
-        {!isSuperadmin && <DashboardSection />}
+        {/* Phase I.5 deleted the `_forbid_superadmin` 403 gate: superadmin is now a normal data
+            user, subject to the same per-resource-group scope as everybody else, so the dashboard
+            is shown unconditionally. */}
+        <DashboardSection />
       </div>
     </AppShell>
   )

@@ -82,7 +82,7 @@ function serializeMe(user: User, session: UserSession | null, idleTtlSeconds: nu
   return {
     id: user.id,
     username: user.username,
-    role: user.role,
+    is_superadmin: user.isSuperadmin,
     must_change_password: user.mustChangePassword,
     first_name: user.firstName ?? undefined,
     last_name: user.lastName ?? undefined,
@@ -218,7 +218,7 @@ export function createAuthHandlers(deps: AuthHandlerDeps): { routes: HandlerRout
       const refreshTokenRaw = await createRefreshToken(em, user, session);
       const expiresIn = ACCESS_TOKEN_EXPIRE_MINUTES * 60;
       const accessToken = await issueAccessToken(
-        { sub: user.id, role: user.role, sid: session.id },
+        { sub: user.id, isSuperadmin: user.isSuperadmin, sid: session.id },
         jwtKey,
         expiresIn,
       );
@@ -293,7 +293,7 @@ export function createAuthHandlers(deps: AuthHandlerDeps): { routes: HandlerRout
       const refreshRaw = await createRefreshToken(em, user, userSession);
       const expiresIn = ACCESS_TOKEN_EXPIRE_MINUTES * 60;
       const accessToken = await issueAccessToken(
-        { sub: user.id, role: user.role, sid: userSession.id },
+        { sub: user.id, isSuperadmin: user.isSuperadmin, sid: userSession.id },
         jwtKey,
         expiresIn,
       );

@@ -24,11 +24,6 @@ import { withUserDek } from "../auth/dek.js";
 import { NotificationDelivery } from "../entities/alarms.js";
 import { route, type HandlerDeps, type HandlerRoute } from "./route-types.js";
 
-function forbidSuperadmin(user: { role: string }): void {
-  if (user.role === "superadmin") {
-    throw new ForbiddenError("forbidden");
-  }
-}
 
 function iso(v: Date | null | undefined): string | undefined {
   return v === null || v === undefined ? undefined : v.toISOString();
@@ -108,14 +103,13 @@ export function createNotificationDeliveriesHandlers(deps: HandlerDeps): {
   const listNotificationDeliveries: RequestHandler = (req, res, next) => {
     void (async () => {
       const user = req.authUser!;
-      forbidSuperadmin(user);
       const em: EntityManager = req.authEm!;
       const { page, pageSize } = getPageParams(req);
       const alarmId = typeof req.query.alarm_id === "string" ? req.query.alarm_id : undefined;
       const notifierId =
         typeof req.query.notifier_id === "string" ? req.query.notifier_id : undefined;
 
-      const scope = await getAccessibleScope(em, user.id);
+      const scope = await getAccessibleScope(em, user.id, "notifiers", "R");
       const scopeIds = [...scope];
       const { sql, params } = buildOwnerSql(scopeIds, { alarmId, notifierId });
 
@@ -153,11 +147,10 @@ export function createNotificationDeliveriesHandlers(deps: HandlerDeps): {
   const getNotificationDelivery: RequestHandler = (req, res, next) => {
     void (async () => {
       const user = req.authUser!;
-      forbidSuperadmin(user);
       const em: EntityManager = req.authEm!;
       const deliveryId = String(req.params.delivery_id);
 
-      const scope = await getAccessibleScope(em, user.id);
+      const scope = await getAccessibleScope(em, user.id, "notifiers", "R");
       const scopeIds = [...scope];
       const { sql, params } = buildOwnerSql(scopeIds, { deliveryId });
       const rows = (await em.getConnection().execute(sql, params)) as OwnerRow[];

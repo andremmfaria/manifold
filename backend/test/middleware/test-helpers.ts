@@ -47,7 +47,12 @@ export async function makeUser(
     {
       username: overrides.username ?? `user-${Math.random().toString(36).slice(2)}`,
       password: overrides.password ?? "correct horse battery staple",
-      role: overrides.role ?? "member",
+      // Phase I.5 (open item 3 hygiene fix): was `role: overrides.role ?? "member"` -- "member"
+      // was never a real Role enum value, just a harmless fixture-only string tolerated because
+      // this suite's own tests never round-trip a user through openapi-validator's response
+      // validation. Now shares the same `isSuperadmin: false` default as
+      // `test/handlers/test-helpers.ts::makeUser`.
+      isSuperadmin: overrides.isSuperadmin ?? false,
       email: overrides.email ?? null,
       firstName: overrides.firstName ?? null,
       lastName: overrides.lastName ?? null,
@@ -57,12 +62,12 @@ export async function makeUser(
   );
 }
 
-/** Signs a claim set exactly like `auth.py::_issue_access_token` would, for test fixtures only --
+/** Signs a claim set exactly like `auth/jwt.ts::issueAccessToken` would, for test fixtures only --
  *  F0 does not export a signer (see `src/auth/jwt.ts`'s doc comment: signing is Phase F2.1's job).
  */
 export async function signTestAccessToken(claims: {
   sub: string;
-  role: string;
+  isSuperadmin: boolean;
   sid?: string;
   expiresInSeconds?: number;
 }): Promise<string> {
@@ -70,7 +75,7 @@ export async function signTestAccessToken(claims: {
   const now = Math.floor(Date.now() / 1000);
   let builder = new SignJWT({
     sub: claims.sub,
-    role: claims.role,
+    is_superadmin: claims.isSuperadmin,
     ...(claims.sid !== undefined ? { sid: claims.sid } : {}),
   }).setProtectedHeader({ alg: "HS256" });
   builder = builder.setExpirationTime(now + (claims.expiresInSeconds ?? 900));

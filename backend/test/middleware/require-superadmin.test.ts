@@ -16,8 +16,8 @@ import {
 test("require_superadmin: 403 forbidden for a non-superadmin authenticated user", async () => {
   const orm = await makeOrm();
   try {
-    const user = await makeUser(orm, { role: "member" });
-    const token = await signTestAccessToken({ sub: user.id, role: user.role });
+    const user = await makeUser(orm, { isSuperadmin: false });
+    const token = await signTestAccessToken({ sub: user.id, isSuperadmin: user.isSuperadmin });
     const app = buildTestApp(orm);
     const res = await requestJson(app, { method: "GET", path: "/api/v1/users", bearer: token });
     assert.equal(res.status, 403);
@@ -30,8 +30,8 @@ test("require_superadmin: 403 forbidden for a non-superadmin authenticated user"
 test("require_superadmin: 200 for a superadmin", async () => {
   const orm = await makeOrm();
   try {
-    const user = await makeUser(orm, { role: "superadmin" });
-    const token = await signTestAccessToken({ sub: user.id, role: user.role });
+    const user = await makeUser(orm, { isSuperadmin: true });
+    const token = await signTestAccessToken({ sub: user.id, isSuperadmin: user.isSuperadmin });
     const app = buildTestApp(orm);
     const res = await requestJson(app, {
       method: "GET",

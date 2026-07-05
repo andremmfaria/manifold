@@ -10,6 +10,30 @@ import { ALL_ENTITIES } from "../entities/index.js";
  * (`src/index.ts`) hardcode `@mikro-orm/sqlite`; this is the one place that picks the right driver
  * package from `DATABASE_URL` for anything beyond local dev.
  */
+/**
+ * Explicit migrations config, needed by the Phase I `scripts/migrate.ts` Migrator CLI (this ORM
+ * instance is shared between plain runtime use and migration runs -- there is no separate
+ * Migrator-only config). Without this, MikroORM's `detectSourceFolder` auto-detect heuristic
+ * silently leaves `path`/`pathTs` UNSET: it only fills in the `./migrations` default when the
+ * default folder does NOT already exist, on the assumption that an existing folder means the path
+ * was already configured deliberately elsewhere -- which isn't true here, since this repo never
+ * called `MikroORM.init` with a `migrations` option before Phase I. Confirmed by reading
+ * `@mikro-orm/core/utils/AbstractMigrator.js`'s `detectSourceFolder`: with a `src/` folder present
+ * (true for `backend/`) AND `backend/migrations` present, its `!exists` guard is false, so `path`
+ * is never assigned and `Migrator.getPending()` finds nothing. Set explicitly instead of relying
+ * on the heuristic. `pathTs` matters because `scripts/migrate.ts` runs under `tsx` (TS mode).
+ *
+ * `snapshot: false`: MikroORM's default (`true`) writes a `.snapshot-<dbName>.json` file into
+ * this folder after every successful `up()`, used to support its own diff-based `migration:create`
+ * generator. This repo doesn't use that generator -- migrations here are hand-written (per the
+ * Phase I coordinator's own instruction: "write them as ordinary migrations"), so the snapshot
+ * has no consumer and would otherwise silently accumulate one throwaway JSON file per distinct
+ * `DATABASE_URL` an operator ever points this at (dev machine, CI, staging, prod all differ) --
+ * caught during this phase's own multi-dialect dry run testing (SQLite/Postgres/MariaDB each left
+ * a stray `.snapshot-*.json` behind).
+ */
+const MIGRATIONS_CONFIG = { path: "./migrations", pathTs: "./migrations", snapshot: false };
+
 export async function createOrmFromEnv(databaseUrl: string): Promise<MikroORM> {
   if (databaseUrl.startsWith("postgresql")) {
     const { MikroORM: PgMikroORM } = await import("@mikro-orm/postgresql");
@@ -17,6 +41,7 @@ export async function createOrmFromEnv(databaseUrl: string): Promise<MikroORM> {
       clientUrl: stripSqlAlchemyDriverSuffix(databaseUrl),
       entities: [...ALL_ENTITIES],
       discovery: { warnWhenNoEntities: false },
+      migrations: MIGRATIONS_CONFIG,
     });
   }
   if (databaseUrl.startsWith("mysql") || databaseUrl.startsWith("mariadb")) {
@@ -25,6 +50,7 @@ export async function createOrmFromEnv(databaseUrl: string): Promise<MikroORM> {
       clientUrl: stripSqlAlchemyDriverSuffix(databaseUrl),
       entities: [...ALL_ENTITIES],
       discovery: { warnWhenNoEntities: false },
+      migrations: MIGRATIONS_CONFIG,
     });
   }
   const { MikroORM: SqliteMikroORM } = await import("@mikro-orm/sqlite");
@@ -32,6 +58,7 @@ export async function createOrmFromEnv(databaseUrl: string): Promise<MikroORM> {
     dbName: sqlitePathFromUrl(databaseUrl),
     entities: [...ALL_ENTITIES],
     discovery: { warnWhenNoEntities: false },
+    migrations: MIGRATIONS_CONFIG,
   });
 }
 

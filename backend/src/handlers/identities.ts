@@ -79,7 +79,7 @@ export function createIdentitiesHandlers(deps: HandlerDeps): { routes: HandlerRo
       const user = req.authUser!;
       const em: EntityManager = req.authEm!;
       const body = req.body as { account_ids: string[] };
-      const scope = await getAccessibleScope(em, user.id);
+      const scope = await getAccessibleScope(em, user.id, "identities", "RW");
 
       let ownerUserId: string | null = null;
       for (const aid of body.account_ids) {
@@ -136,7 +136,7 @@ export function createIdentitiesHandlers(deps: HandlerDeps): { routes: HandlerRo
       const em: EntityManager = req.authEm!;
       const user = req.authUser!;
       const body = req.body as { account_id: string };
-      const scope = await getAccessibleScope(em, user.id);
+      const scope = await getAccessibleScope(em, user.id, "identities", "RW");
       const ownerUserId = await requireAccountOwner(em, scope, body.account_id);
 
       const caveat = await withUserDek(em, ownerUserId, secretKey, (ownerEm) =>
@@ -177,7 +177,7 @@ export function createIdentitiesHandlers(deps: HandlerDeps): { routes: HandlerRo
         account_b_id: string;
         write_do_not_merge?: boolean;
       };
-      const scope = await getAccessibleScope(em, user.id);
+      const scope = await getAccessibleScope(em, user.id, "identities", "RW");
       const ownerA = await requireAccountOwner(em, scope, body.account_a_id);
       await requireAccountOwner(em, scope, body.account_b_id);
 
@@ -199,7 +199,7 @@ export function createIdentitiesHandlers(deps: HandlerDeps): { routes: HandlerRo
       if (identity === null) {
         throw new OutOfScopeError();
       }
-      const scope = await getAccessibleScope(em, user.id);
+      const scope = await getAccessibleScope(em, user.id, "identities", "R");
       assertInScope(scope, identity.user.id);
 
       const result = await withUserDek(em, identity.user.id, secretKey, async (ownerEm) => {

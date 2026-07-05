@@ -18,8 +18,8 @@ async function login(app: Express, username: string, password: string) {
 test("listUsers: superadmin sees all users, regular user gets 403", async () => {
   const orm = await makeOrm();
   try {
-    await makeUser(orm, { username: "root", password: "root-password-1", role: "superadmin" });
-    await makeUser(orm, { username: "regular", password: "regular-password-1", role: "regular" });
+    await makeUser(orm, { username: "root", password: "root-password-1", isSuperadmin: true });
+    await makeUser(orm, { username: "regular", password: "regular-password-1" });
     const app = buildApp(orm);
 
     const rootCookies = await login(app, "root", "root-password-1");
@@ -47,7 +47,7 @@ test("listUsers: superadmin sees all users, regular user gets 403", async () => 
 test("createUser: superadmin creates a user, duplicate username -> 409", async () => {
   const orm = await makeOrm();
   try {
-    await makeUser(orm, { username: "root", password: "root-password-1", role: "superadmin" });
+    await makeUser(orm, { username: "root", password: "root-password-1", isSuperadmin: true });
     const app = buildApp(orm);
     const cookies = await login(app, "root", "root-password-1");
 
@@ -55,7 +55,7 @@ test("createUser: superadmin creates a user, duplicate username -> 409", async (
       method: "POST",
       path: "/api/v1/users",
       cookies,
-      body: { username: "newbie", password: "newbie-password-1", role: "regular" },
+      body: { username: "newbie", password: "newbie-password-1" },
     });
     assert.equal(created.status, 201);
     const body = created.body as { id: string; username: string; must_change_password: boolean };
@@ -66,7 +66,7 @@ test("createUser: superadmin creates a user, duplicate username -> 409", async (
       method: "POST",
       path: "/api/v1/users",
       cookies,
-      body: { username: "newbie", password: "another-password-1", role: "regular" },
+      body: { username: "newbie", password: "another-password-1" },
     });
     assert.equal(dup.status, 409);
   } finally {
@@ -77,7 +77,7 @@ test("createUser: superadmin creates a user, duplicate username -> 409", async (
 test("getUser/updateUser/deleteUser: 404 for unknown id, superadmin gate enforced", async () => {
   const orm = await makeOrm();
   try {
-    await makeUser(orm, { username: "root", password: "root-password-1", role: "superadmin" });
+    await makeUser(orm, { username: "root", password: "root-password-1", isSuperadmin: true });
     const target = await makeUser(orm, { username: "target", password: "target-password-1" });
     const app = buildApp(orm);
     const cookies = await login(app, "root", "root-password-1");
@@ -133,7 +133,7 @@ test("updateUser: deactivating the last active superadmin returns 409", async ()
     const root = await makeUser(orm, {
       username: "root",
       password: "root-password-1",
-      role: "superadmin",
+      isSuperadmin: true,
     });
     const app = buildApp(orm);
     const cookies = await login(app, "root", "root-password-1");
@@ -153,8 +153,8 @@ test("updateUser: deactivating the last active superadmin returns 409", async ()
 test("lookupUserByUsername: any authenticated user can resolve a username (not superadmin-gated)", async () => {
   const orm = await makeOrm();
   try {
-    await makeUser(orm, { username: "alice", password: "alice-password-1", role: "regular" });
-    await makeUser(orm, { username: "bob", password: "bob-password-1", role: "regular" });
+    await makeUser(orm, { username: "alice", password: "alice-password-1" });
+    await makeUser(orm, { username: "bob", password: "bob-password-1" });
     const app = buildApp(orm);
     const cookies = await login(app, "alice", "alice-password-1");
 
@@ -183,12 +183,10 @@ test("access grants: owner can create/list/delete a grant for their OWN user_id;
     const owner = await makeUser(orm, {
       username: "owner",
       password: "owner-password-1",
-      role: "regular",
     });
     const grantee = await makeUser(orm, {
       username: "grantee",
       password: "grantee-password-1",
-      role: "regular",
     });
     const app = buildApp(orm);
     const ownerCookies = await login(app, "owner", "owner-password-1");
@@ -197,7 +195,7 @@ test("access grants: owner can create/list/delete a grant for their OWN user_id;
       method: "POST",
       path: `/api/v1/users/${owner.id}/access-grants`,
       cookies: ownerCookies,
-      body: { grantee_user_id: grantee.id, role: "viewer" },
+      body: { grantee_user_id: grantee.id, resource_group: "accounts", level: "R" },
     });
     assert.equal(created.status, 201);
     const grant = created.body as { id: string; grantee_username: string };
@@ -228,12 +226,10 @@ test("access grants: self-grant is 422, granting for someone else's user_id is 4
     const owner = await makeUser(orm, {
       username: "owner2",
       password: "owner2-password-1",
-      role: "regular",
     });
     const other = await makeUser(orm, {
       username: "other2",
       password: "other2-password-1",
-      role: "regular",
     });
     const app = buildApp(orm);
     const ownerCookies = await login(app, "owner2", "owner2-password-1");
@@ -242,7 +238,7 @@ test("access grants: self-grant is 422, granting for someone else's user_id is 4
       method: "POST",
       path: `/api/v1/users/${owner.id}/access-grants`,
       cookies: ownerCookies,
-      body: { grantee_user_id: owner.id, role: "viewer" },
+      body: { grantee_user_id: owner.id, resource_group: "accounts", level: "R" },
     });
     assert.equal(selfGrant.status, 422);
     assert.deepEqual(selfGrant.body, { detail: { error: "self_grant_forbidden" } });
@@ -251,7 +247,7 @@ test("access grants: self-grant is 422, granting for someone else's user_id is 4
       method: "POST",
       path: `/api/v1/users/${other.id}/access-grants`,
       cookies: ownerCookies,
-      body: { grantee_user_id: other.id, role: "viewer" },
+      body: { grantee_user_id: other.id, resource_group: "accounts", level: "R" },
     });
     assert.equal(forOther.status, 404);
   } finally {

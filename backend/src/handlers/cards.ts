@@ -123,6 +123,7 @@ async function loadCardScopeRow(em: EntityManager, cardId: string): Promise<Card
   return { id: card.id, ownerId };
 }
 
+/** Every current caller is a GET (cards has no per-card PATCH/DELETE) -- hardcodes `"R"`. */
 async function requireCardInScope(
   em: EntityManager,
   currentUserId: string,
@@ -132,7 +133,7 @@ async function requireCardInScope(
   if (row === null) {
     throw new OutOfScopeError();
   }
-  const scope = await getAccessibleScope(em, currentUserId);
+  const scope = await getAccessibleScope(em, currentUserId, "cards", "R");
   assertInScope(scope, row.ownerId);
   return row;
 }
@@ -144,7 +145,7 @@ export function createCardsHandlers(deps: HandlerDeps): { routes: HandlerRoute[]
     void (async () => {
       const user = req.authUser!;
       const em = req.authEm!;
-      const scope = await getAccessibleScope(em, user.id);
+      const scope = await getAccessibleScope(em, user.id, "cards", "R");
       const scopeIds = [...scope];
 
       // Two-step raw (unencrypted) join, mirroring `cards.py::list_cards`'s SQL join: first find

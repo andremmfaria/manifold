@@ -96,7 +96,7 @@ async function seedAlarmWithNotifier(
   const em = orm.em.fork();
   const user = await createUser(
     em,
-    { username: "alice", password: "pw123456", role: "regular" },
+    { username: "alice", password: "pw123456" },
     SECRET_KEY,
   );
 
@@ -328,7 +328,7 @@ test("notifiers 8: dispatchTest uses a single attempt even when the notifier fai
     const em = orm.em.fork();
     const user = await createUser(
       em,
-      { username: "bob", password: "pw123456", role: "regular" },
+      { username: "bob", password: "pw123456" },
       SECRET_KEY,
     );
     const notifierConfigId = await withUserDek(em, user.id, SECRET_KEY, async (ownerEm) => {
@@ -361,7 +361,7 @@ test("notifiers 9: dispatchForFiringEvent builds an alarm_resolved payload once 
     const em = orm.em.fork();
     const user = await createUser(
       em,
-      { username: "carol", password: "pw123456", role: "regular" },
+      { username: "carol", password: "pw123456" },
       SECRET_KEY,
     );
     const eventId = await withUserDek(em, user.id, SECRET_KEY, async (ownerEm) => {

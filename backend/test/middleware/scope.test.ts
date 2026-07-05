@@ -17,14 +17,14 @@ test("getAccessibleScope: a user with no grants only sees their own id", async (
   try {
     const user = await makeUser(orm);
     const em = orm.em.fork();
-    const scope = await getAccessibleScope(em, user.id);
+    const scope = await getAccessibleScope(em, user.id, "accounts", "R");
     assert.deepEqual(Array.from(scope), [user.id]);
   } finally {
     await orm.close();
   }
 });
 
-test("getAccessibleScope: includes every owner who granted this user access via AccountAccess", async () => {
+test("getAccessibleScope: includes every owner who granted this user access via AccountAccess (same resource group)", async () => {
   const orm = await makeOrm();
   try {
     const grantee = await makeUser(orm);
@@ -37,19 +37,21 @@ test("getAccessibleScope: includes every owner who granted this user access via 
     em.create(AccountAccess, {
       ownerUser: em.getReference(User, ownerOne.id),
       granteeUser: em.getReference(User, grantee.id),
-      role: "viewer",
+      resourceGroup: "accounts",
+      level: "R",
       grantedAt: now,
     });
     em.create(AccountAccess, {
       ownerUser: em.getReference(User, ownerTwo.id),
       granteeUser: em.getReference(User, grantee.id),
-      role: "viewer",
+      resourceGroup: "accounts",
+      level: "R",
       grantedAt: now,
     });
     await em.flush();
 
     const scopeEm = orm.em.fork();
-    const scope = await getAccessibleScope(scopeEm, grantee.id);
+    const scope = await getAccessibleScope(scopeEm, grantee.id, "accounts", "R");
     assert.deepEqual(new Set(scope), new Set([grantee.id, ownerOne.id, ownerTwo.id]));
     assert.equal(scope.has(unrelatedOwner.id), false);
   } finally {
@@ -67,14 +69,112 @@ test("getAccessibleScope: a grant TO someone else does not widen the grantor's o
     em.create(AccountAccess, {
       ownerUser: em.getReference(User, owner.id),
       granteeUser: em.getReference(User, grantee.id),
-      role: "viewer",
+      resourceGroup: "accounts",
+      level: "R",
       grantedAt: new Date(),
     });
     await em.flush();
 
     const scopeEm = orm.em.fork();
-    const ownerScope = await getAccessibleScope(scopeEm, owner.id);
+    const ownerScope = await getAccessibleScope(scopeEm, owner.id, "accounts", "R");
     assert.deepEqual(Array.from(ownerScope), [owner.id]);
+  } finally {
+    await orm.close();
+  }
+});
+
+test("getAccessibleScope: a grant on one resource group does not leak into another (per-group isolation)", async () => {
+  const orm = await makeOrm();
+  try {
+    const owner = await makeUser(orm);
+    const grantee = await makeUser(orm);
+
+    const em = orm.em.fork();
+    em.create(AccountAccess, {
+      ownerUser: em.getReference(User, owner.id),
+      granteeUser: em.getReference(User, grantee.id),
+      resourceGroup: "alarms",
+      level: "RW",
+      grantedAt: new Date(),
+    });
+    await em.flush();
+
+    const scopeEm = orm.em.fork();
+    const alarmsScope = await getAccessibleScope(scopeEm, grantee.id, "alarms", "R");
+    assert.equal(alarmsScope.has(owner.id), true, "grantee has R (and RW) on alarms");
+
+    const accountsScope = await getAccessibleScope(scopeEm, grantee.id, "accounts", "R");
+    assert.equal(
+      accountsScope.has(owner.id),
+      false,
+      "an alarms grant must not imply any access to the owner's accounts",
+    );
+  } finally {
+    await orm.close();
+  }
+});
+
+test("getAccessibleScope: an R grant satisfies an R requirement but not an RW requirement", async () => {
+  const orm = await makeOrm();
+  try {
+    const owner = await makeUser(orm);
+    const grantee = await makeUser(orm);
+
+    const em = orm.em.fork();
+    em.create(AccountAccess, {
+      ownerUser: em.getReference(User, owner.id),
+      granteeUser: em.getReference(User, grantee.id),
+      resourceGroup: "transactions",
+      level: "R",
+      grantedAt: new Date(),
+    });
+    await em.flush();
+
+    const scopeEm = orm.em.fork();
+    const readScope = await getAccessibleScope(scopeEm, grantee.id, "transactions", "R");
+    assert.equal(readScope.has(owner.id), true);
+
+    const writeScope = await getAccessibleScope(scopeEm, grantee.id, "transactions", "RW");
+    assert.equal(writeScope.has(owner.id), false, "an R grant must not satisfy an RW requirement");
+  } finally {
+    await orm.close();
+  }
+});
+
+test("getAccessibleScope: an RW grant satisfies both R and RW requirements", async () => {
+  const orm = await makeOrm();
+  try {
+    const owner = await makeUser(orm);
+    const grantee = await makeUser(orm);
+
+    const em = orm.em.fork();
+    em.create(AccountAccess, {
+      ownerUser: em.getReference(User, owner.id),
+      granteeUser: em.getReference(User, grantee.id),
+      resourceGroup: "notifiers",
+      level: "RW",
+      grantedAt: new Date(),
+    });
+    await em.flush();
+
+    const scopeEm = orm.em.fork();
+    const readScope = await getAccessibleScope(scopeEm, grantee.id, "notifiers", "R");
+    assert.equal(readScope.has(owner.id), true);
+
+    const writeScope = await getAccessibleScope(scopeEm, grantee.id, "notifiers", "RW");
+    assert.equal(writeScope.has(owner.id), true);
+  } finally {
+    await orm.close();
+  }
+});
+
+test("getAccessibleScope: the caller always has full RW on their own data regardless of any grant", async () => {
+  const orm = await makeOrm();
+  try {
+    const user = await makeUser(orm);
+    const em = orm.em.fork();
+    const ownScope = await getAccessibleScope(em, user.id, "identities", "RW");
+    assert.deepEqual(Array.from(ownScope), [user.id]);
   } finally {
     await orm.close();
   }

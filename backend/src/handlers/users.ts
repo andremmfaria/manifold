@@ -27,7 +27,8 @@ import type { RequestHandler } from "express";
 import { requireSuperadmin } from "../middleware/auth.js";
 import { OutOfScopeError } from "../auth/errors.js";
 import { createUser, deactivateUser, updateUser as domainUpdateUser } from "../domain/users.js";
-import { AccountAccess, User } from "../entities/users.js";
+import { AccountAccess, RESOURCE_GROUPS, User } from "../entities/users.js";
+import type { AccessLevel, ResourceGroup } from "../entities/users.js";
 import type { HandlerDeps, HandlerRoute } from "./route-types.js";
 import { route } from "./route-types.js";
 
@@ -53,7 +54,7 @@ function serializeUser(user: User) {
     email: user.email ?? undefined,
     first_name: user.firstName ?? undefined,
     last_name: user.lastName ?? undefined,
-    role: user.role,
+    is_superadmin: user.isSuperadmin,
     is_active: user.isActive,
     must_change_password: user.mustChangePassword,
     created_at: user.createdAt.toISOString(),
@@ -66,7 +67,8 @@ function serializeAccessGrant(grant: AccountAccess, granteeUsername: string) {
     owner_user_id: grant.ownerUser.id,
     grantee_user_id: grant.granteeUser.id,
     grantee_username: granteeUsername,
-    role: grant.role,
+    resource_group: grant.resourceGroup,
+    level: grant.level,
     granted_at: grant.grantedAt.toISOString(),
     granted_by: grant.grantedBy?.id ?? undefined,
   };
@@ -89,7 +91,7 @@ export function createUsersHandlers(deps: HandlerDeps): { routes: HandlerRoute[]
       const body = req.body as {
         username: string;
         password: string;
-        role: string;
+        is_superadmin?: boolean;
         email?: string;
         first_name?: string;
         last_name?: string;
@@ -100,7 +102,7 @@ export function createUsersHandlers(deps: HandlerDeps): { routes: HandlerRoute[]
         {
           username: body.username,
           password: body.password,
-          role: body.role,
+          isSuperadmin: body.is_superadmin ?? false,
           email: body.email ?? null,
           firstName: body.first_name ?? null,
           lastName: body.last_name ?? null,
@@ -151,14 +153,14 @@ export function createUsersHandlers(deps: HandlerDeps): { routes: HandlerRoute[]
       }
       const body = req.body as {
         is_active?: boolean;
-        role?: string;
+        is_superadmin?: boolean;
         first_name?: string;
         last_name?: string;
         must_change_password?: boolean;
       };
       const updated = await domainUpdateUser(em, user, {
         isActive: body.is_active ?? undefined,
-        role: body.role ?? undefined,
+        isSuperadmin: body.is_superadmin ?? undefined,
         firstName: body.first_name ?? undefined,
         lastName: body.last_name ?? undefined,
         mustChangePassword: body.must_change_password ?? undefined,
@@ -215,6 +217,14 @@ export function createUsersHandlers(deps: HandlerDeps): { routes: HandlerRoute[]
     })().catch(next);
   };
 
+  /**
+   * Phase I.5 (plan §9 item 5): body is now `{grantee_user_id, resource_group, level}` instead of
+   * a whole-account `role`. UPSERT semantics -- if a grant for this exact
+   * (owner, grantee, resource_group) triple already exists (the modal's "Save access" flow calls
+   * this once per changed row, including changing an existing row's level from R to RW), its
+   * `level` is updated in place rather than erroring on the unique constraint or creating a
+   * duplicate row.
+   */
   const createAccessGrant: RequestHandler = (req, res, next) => {
     void (async () => {
       const em = req.authEm!;
@@ -223,18 +233,39 @@ export function createUsersHandlers(deps: HandlerDeps): { routes: HandlerRoute[]
       if (userId !== authUser.id) {
         throw new OutOfScopeError();
       }
-      const body = req.body as { grantee_user_id: string; role: string };
+      const body = req.body as {
+        grantee_user_id: string;
+        resource_group: ResourceGroup;
+        level: AccessLevel;
+      };
       if (body.grantee_user_id === authUser.id) {
         throw new UsersHandlerError(422, "self_grant_forbidden");
+      }
+      if (!RESOURCE_GROUPS.includes(body.resource_group)) {
+        throw new UsersHandlerError(422, "invalid_resource_group");
       }
       const grantee = await em.findOne(User, { id: body.grantee_user_id });
       if (grantee === null || !grantee.isActive) {
         throw new UsersHandlerError(404, "grantee_not_found");
       }
+      const existing = await em.findOne(AccountAccess, {
+        ownerUser: userId,
+        granteeUser: grantee.id,
+        resourceGroup: body.resource_group,
+      });
+      if (existing !== null) {
+        existing.level = body.level;
+        existing.grantedAt = new Date();
+        existing.grantedBy = em.getReference(User, authUser.id);
+        await em.flush();
+        res.status(201).json(serializeAccessGrant(existing, grantee.username));
+        return;
+      }
       const grant = em.create(AccountAccess, {
         ownerUser: em.getReference(User, userId),
         granteeUser: em.getReference(User, grantee.id),
-        role: body.role,
+        resourceGroup: body.resource_group,
+        level: body.level,
         grantedAt: new Date(),
         grantedBy: em.getReference(User, authUser.id),
       });

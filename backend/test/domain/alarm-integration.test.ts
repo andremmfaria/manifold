@@ -58,7 +58,7 @@ async function seedUserAndAccount(
   const user = usersEm.create(User, {
     username: `owner-${crypto.randomUUID()}`,
     passwordHash: "x",
-    role: "member",
+    isSuperadmin: false,
     isActive: true,
     mustChangePassword: false,
     encryptedDek: Buffer.alloc(0),

@@ -170,19 +170,24 @@ test("getDashboardSummary: total_balance is a literal sum when every account sha
   }
 });
 
-test("getDashboardSummary: a superadmin gets 403 forbidden", async () => {
+test("getDashboardSummary: a superadmin (with no accounts of their own) gets 200 with zeroed metrics -- 403 gate deleted in Phase I.5", async () => {
   const orm = await makeOrm();
   try {
     await makeUser(orm, {
       username: "dashadmin1",
       password: "dashadmin1-password-1",
-      role: "superadmin",
+      isSuperadmin: true,
     });
     const app = buildApp(orm);
     const cookies = await login(app, "dashadmin1", "dashadmin1-password-1");
     const res = await request(app, { method: "GET", path: "/api/v1/dashboard/summary", cookies });
-    assert.equal(res.status, 403);
-    assert.deepEqual(res.body, { detail: { error: "forbidden" } });
+    // Phase I.5: superadmin is now a normal data user -- the `_forbid_superadmin`-style 403 gate
+    // this handler had is deleted (plan §9 item 5). A superadmin with no accounts of their own and
+    // no grants sees the same empty-scope summary any other such user would.
+    assert.equal(res.status, 200);
+    const body = res.body as { accounts_total: number; active_alarms_count: number };
+    assert.equal(body.accounts_total, 0);
+    assert.equal(body.active_alarms_count, 0);
   } finally {
     await orm.close();
   }

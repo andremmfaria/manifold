@@ -120,7 +120,7 @@ export function createTransactionsHandlers(deps: HandlerDeps): { routes: Handler
       const currency = typeof req.query.currency === "string" ? req.query.currency : undefined;
       const search = typeof req.query.search === "string" ? req.query.search : undefined;
 
-      const scope = await getAccessibleScope(em, user.id);
+      const scope = await getAccessibleScope(em, user.id, "transactions", "R");
 
       const rows: { createdAt: Date; dto: ReturnType<typeof serializeTransaction> }[] = [];
       await queryPerOwner(em, scope, secretKey, async (ownerEm, ownerId) => {

@@ -33,7 +33,6 @@ import {
 import { DataTable } from '@/components/ui/data-table'
 import { useUsers, useCreateUser, useUpdateUser } from '@/features/users/useUsers'
 import { getListUsersQueryKey } from '@/generated/users/users'
-import { Role } from '@/generated/models'
 import type { User } from '@/generated/models'
 
 // Moved from the old standalone `/settings/users` route into the Admin > Users tab (plan §8
@@ -52,22 +51,26 @@ export const settingsUsersRoute = createRoute({
     if (!context.auth.isAuthenticated)
       throw redirect({ to: '/login', search: { redirect: location.href } })
     if (context.auth.mustChangePassword) throw redirect({ to: '/change-password' })
-    if (context.auth.role !== 'superadmin') throw redirect({ to: '/settings/personal' })
+    if (!context.auth.isSuperadmin) throw redirect({ to: '/settings/personal' })
   },
   component: UsersPage,
 })
 
-// Phase G task 4 fix: the real contract's `Role` enum is exactly `regular | superadmin`
-// (see generated/models/role.ts's own doc comment) — this used to be `user | admin | superadmin`,
-// which would 422 against the real backend for every value except `superadmin`.
-const ROLE_OPTIONS = [Role.regular, Role.superadmin] as const
+// Phase I.5: the flat `Role` enum ("regular" | "superadmin") is gone from the contract --
+// replaced by an additive `is_superadmin: boolean` on `User` (plan §9 item 5 / the
+// `manifold-rbac-model` design). "Regular"/"Superadmin" strings below are UI-only labels, not
+// contract values.
+const ROLE_OPTIONS = [
+  { label: 'Regular', value: false },
+  { label: 'Superadmin', value: true },
+] as const
 
 // ─── Bulk import ─────────────────────────────────────────────────────────────
 
 interface BulkRow {
   username: string
   password: string
-  role: Role
+  is_superadmin: boolean
   email?: string | null
   first_name?: string | null
   last_name?: string | null
@@ -84,7 +87,7 @@ const BULK_TEMPLATE: BulkRow[] = [
   {
     username: 'alice',
     password: 'changeme123',
-    role: Role.regular,
+    is_superadmin: false,
     email: 'alice@example.com',
     first_name: 'Alice',
     last_name: 'Smith',
@@ -118,21 +121,18 @@ function validateBulkRows(rows: unknown[]): { valid: BulkRow[]; errors: string[]
     const missing: string[] = []
     if (!r.username || typeof r.username !== 'string') missing.push('username')
     if (!r.password || typeof r.password !== 'string') missing.push('password')
-    if (!r.role || typeof r.role !== 'string') missing.push('role')
     if (missing.length > 0) {
       errors.push(`Row ${i + 1}: missing required fields: ${missing.join(', ')}`)
       return
     }
-    if (!(ROLE_OPTIONS as readonly string[]).includes(r.role as string)) {
-      errors.push(
-        `Row ${i + 1}: invalid role "${r.role}" — must be one of ${ROLE_OPTIONS.join(', ')}`,
-      )
+    if (r.is_superadmin !== undefined && typeof r.is_superadmin !== 'boolean') {
+      errors.push(`Row ${i + 1}: "is_superadmin" must be true or false if present`)
       return
     }
     valid.push({
       username: r.username as string,
       password: r.password as string,
-      role: r.role as Role,
+      is_superadmin: typeof r.is_superadmin === 'boolean' ? r.is_superadmin : false,
       email: (r.email as string | null | undefined) ?? null,
       first_name: (r.first_name as string | null | undefined) ?? null,
       last_name: (r.last_name as string | null | undefined) ?? null,
@@ -208,7 +208,7 @@ function BulkImportDialog({ onImported }: { onImported: () => void }) {
           createUser({
             username: row.username,
             password: row.password,
-            role: row.role,
+            is_superadmin: row.is_superadmin,
             email: row.email ?? undefined,
             first_name: row.first_name ?? undefined,
             last_name: row.last_name ?? undefined,
@@ -248,10 +248,10 @@ function BulkImportDialog({ onImported }: { onImported: () => void }) {
           <DialogTitle>Bulk add users</DialogTitle>
           <DialogDescription>
             Upload a JSON file containing an array of user objects. Each item must have{' '}
-            <code className="text-xs font-mono">username</code>,{' '}
-            <code className="text-xs font-mono">password</code>, and{' '}
-            <code className="text-xs font-mono">role</code> (one of{' '}
-            <code className="text-xs font-mono">{ROLE_OPTIONS.join(' | ')}</code>). Optional:{' '}
+            <code className="text-xs font-mono">username</code> and{' '}
+            <code className="text-xs font-mono">password</code>. Optional:{' '}
+            <code className="text-xs font-mono">is_superadmin</code> (boolean, default{' '}
+            <code className="text-xs font-mono">false</code>),{' '}
             <code className="text-xs font-mono">email</code>,{' '}
             <code className="text-xs font-mono">first_name</code>,{' '}
             <code className="text-xs font-mono">last_name</code>,{' '}
@@ -366,7 +366,7 @@ function UsersPage() {
   const [email, setEmail] = useState('')
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
-  const [role, setRole] = useState<Role>(Role.regular)
+  const [isSuperadmin, setIsSuperadmin] = useState(false)
   const [mustChangePassword, setMustChangePassword] = useState(true)
 
   const { data: users, isLoading, error } = useUsers()
@@ -380,7 +380,7 @@ function UsersPage() {
         {
           username,
           password,
-          role,
+          is_superadmin: isSuperadmin,
           email: email || undefined,
           first_name: firstName || undefined,
           last_name: lastName || undefined,
@@ -393,7 +393,7 @@ function UsersPage() {
             setEmail('')
             setFirstName('')
             setLastName('')
-            setRole(Role.regular)
+            setIsSuperadmin(false)
             setMustChangePassword(true)
           },
         },
@@ -412,13 +412,13 @@ function UsersPage() {
         ),
       },
       {
-        id: 'role',
-        accessorKey: 'role',
+        id: 'is_superadmin',
+        accessorKey: 'is_superadmin',
         meta: { label: 'Role' },
         header: 'Role',
         cell: ({ row }) => (
-          <Badge variant="secondary" className="capitalize">
-            {row.original.role}
+          <Badge variant="secondary">
+            {row.original.is_superadmin ? 'Superadmin' : 'Regular'}
           </Badge>
         ),
       },
@@ -600,14 +600,17 @@ function UsersPage() {
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="role">Role</Label>
-                  <Select value={role} onValueChange={(v) => setRole(v as Role)}>
+                  <Select
+                    value={isSuperadmin ? 'true' : 'false'}
+                    onValueChange={(v) => setIsSuperadmin(v === 'true')}
+                  >
                     <SelectTrigger id="role" className="w-full">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
                       {ROLE_OPTIONS.map((r) => (
-                        <SelectItem key={r} value={r} className="capitalize">
-                          {r}
+                        <SelectItem key={r.label} value={r.value ? 'true' : 'false'}>
+                          {r.label}
                         </SelectItem>
                       ))}
                     </SelectContent>

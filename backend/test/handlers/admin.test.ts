@@ -18,8 +18,8 @@ async function login(app: Express, username: string, password: string) {
 test("listAdminJobs: superadmin sees the 4 cron jobs, regular user gets 403", async () => {
   const orm = await makeOrm();
   try {
-    await makeUser(orm, { username: "root", password: "root-password-1", role: "superadmin" });
-    await makeUser(orm, { username: "reg", password: "reg-password-1", role: "regular" });
+    await makeUser(orm, { username: "root", password: "root-password-1", isSuperadmin: true });
+    await makeUser(orm, { username: "reg", password: "reg-password-1" });
     const app = buildApp(orm);
 
     const rootCookies = await login(app, "root", "root-password-1");
@@ -55,7 +55,7 @@ test("listAdminJobs: superadmin sees the 4 cron jobs, regular user gets 403", as
 test("triggerDetectRecurrence/triggerEvaluateAlarms: 202 accepted and actually enqueued via the real JobsClient", async () => {
   const orm = await makeOrm();
   try {
-    await makeUser(orm, { username: "root", password: "root-password-1", role: "superadmin" });
+    await makeUser(orm, { username: "root", password: "root-password-1", isSuperadmin: true });
     const jobsClient = new NoopJobsClient();
     const app = buildApp(orm, { jobsClient });
     const cookies = await login(app, "root", "root-password-1");

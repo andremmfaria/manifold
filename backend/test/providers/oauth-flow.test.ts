@@ -123,7 +123,7 @@ test("oauth_flow 1: first-connect creates a ProviderConnection and redirects wit
     const em = orm.em.fork();
     const user = await createUser(
       em,
-      { username: "alice", password: "pw123456", role: "regular" },
+      { username: "alice", password: "pw123456" },
       SECRET_KEY,
     );
     const state = await seedOAuthState(em, { userId: user.id });
@@ -178,7 +178,7 @@ test("oauth_flow 3: expired state redirects with connection_status=error", async
     const em = orm.em.fork();
     const user = await createUser(
       em,
-      { username: "bob", password: "pw123456", role: "regular" },
+      { username: "bob", password: "pw123456" },
       SECRET_KEY,
     );
     const state = await seedOAuthState(em, { userId: user.id, expiresInMs: -1000 });
@@ -205,7 +205,7 @@ test("oauth_flow 4: re-auth (connection_id set) updates the existing connection 
     const em = orm.em.fork();
     const user = await createUser(
       em,
-      { username: "carol", password: "pw123456", role: "regular" },
+      { username: "carol", password: "pw123456" },
       SECRET_KEY,
     );
     const existingConnId = await withUserDek(em, user.id, SECRET_KEY, async (ownerEm) => {
@@ -253,7 +253,7 @@ test("oauth_flow 5: unknown provider type never throws -- redirects with connect
     const em = orm.em.fork();
     const user = await createUser(
       em,
-      { username: "dave", password: "pw123456", role: "regular" },
+      { username: "dave", password: "pw123456" },
       SECRET_KEY,
     );
     const state = await seedOAuthState(em, { userId: user.id });

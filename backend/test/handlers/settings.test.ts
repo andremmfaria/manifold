@@ -6,7 +6,7 @@ import { makeOrm, makeUser, buildApp, request } from "./test-helpers.js";
 test("getSettings: any authenticated user can read (NOT superadmin-gated, per settings.py)", async () => {
   const orm = await makeOrm();
   try {
-    await makeUser(orm, { username: "reg", password: "reg-password-1", role: "regular" });
+    await makeUser(orm, { username: "reg", password: "reg-password-1" });
     const app = buildApp(orm);
     const login = await request(app, {
       method: "POST",

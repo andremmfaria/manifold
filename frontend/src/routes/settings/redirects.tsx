@@ -41,7 +41,7 @@ export const settingsUsersRedirectRoute = createRoute({
   path: '/settings/users',
   beforeLoad: (opts: Ctx) => {
     authGuard(opts)
-    if (opts.context.auth.role !== 'superadmin') throw redirect({ to: '/settings/personal' })
+    if (!opts.context.auth.isSuperadmin) throw redirect({ to: '/settings/personal' })
     throw redirect({ to: '/settings/admin/users' })
   },
   component: () => <AppShell />,
@@ -52,7 +52,7 @@ export const settingsEmailRedirectRoute = createRoute({
   path: '/settings/email',
   beforeLoad: (opts: Ctx) => {
     authGuard(opts)
-    if (opts.context.auth.role !== 'superadmin') throw redirect({ to: '/settings/personal' })
+    if (!opts.context.auth.isSuperadmin) throw redirect({ to: '/settings/personal' })
     throw redirect({ to: '/settings/admin/email' })
   },
   component: () => <AppShell />,
@@ -63,7 +63,7 @@ export const settingsSecurityRedirectRoute = createRoute({
   path: '/settings/security',
   beforeLoad: (opts: Ctx) => {
     authGuard(opts)
-    if (opts.context.auth.role !== 'superadmin') throw redirect({ to: '/settings/personal' })
+    if (!opts.context.auth.isSuperadmin) throw redirect({ to: '/settings/personal' })
     throw redirect({ to: '/settings/admin/security-policy' })
   },
   component: () => <AppShell />,

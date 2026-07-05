@@ -338,7 +338,7 @@ test("evaluateAlarmsNow: regular user -> 403; superadmin -> 202 and enqueues tri
     const admin = await makeUser(orm, {
       username: "eadmin",
       password: "eadmin-password-1",
-      role: "superadmin",
+      isSuperadmin: true,
     });
     void admin;
     const jobsClient = new NoopJobsClient();

@@ -81,7 +81,7 @@ test("createUser: writes an argon2id PHC password hash and a 60-byte encrypted D
       {
         username: "alice",
         password: "hunter2-hunter2",
-        role: "member",
+        isSuperadmin: false,
         email: "alice@example.com",
       },
       SECRET_KEY,
@@ -89,7 +89,7 @@ test("createUser: writes an argon2id PHC password hash and a 60-byte encrypted D
 
     assert.ok(user.passwordHash.startsWith("$argon2id$v=19$m=65536,t=3,p=4$"));
     assert.equal(user.encryptedDek.length, 60);
-    assert.equal(user.role, "member");
+    assert.equal(user.isSuperadmin, false);
     assert.equal(user.isActive, true);
     assert.equal(user.mustChangePassword, false);
     assert.ok(await verifyPassword("hunter2-hunter2", user.passwordHash));
@@ -102,10 +102,10 @@ test("createUser: duplicate username raises ConflictError", async () => {
   const orm = await makeOrm();
   try {
     const em = orm.em.fork();
-    await createUser(em, { username: "bob", password: "pw123456", role: "regular" }, SECRET_KEY);
+    await createUser(em, { username: "bob", password: "pw123456" }, SECRET_KEY);
     await assert.rejects(
       () =>
-        createUser(em, { username: "bob", password: "different-pw", role: "regular" }, SECRET_KEY),
+        createUser(em, { username: "bob", password: "different-pw" }, SECRET_KEY),
       ConflictError,
     );
   } finally {
@@ -119,13 +119,13 @@ test("updateUser: patches provided fields only, leaves unset fields untouched", 
     const em = orm.em.fork();
     const user = await createUser(
       em,
-      { username: "carol", password: "pw123456", role: "regular", firstName: "Carol" },
+      { username: "carol", password: "pw123456", firstName: "Carol" },
       SECRET_KEY,
     );
 
-    await updateUser(em, user, { role: "superadmin", mustChangePassword: true });
+    await updateUser(em, user, { isSuperadmin: true, mustChangePassword: true });
 
-    assert.equal(user.role, "superadmin");
+    assert.equal(user.isSuperadmin, true);
     assert.equal(user.mustChangePassword, true);
     assert.equal(user.firstName, "Carol");
   } finally {
@@ -139,7 +139,7 @@ test("updateUser: is_active=false routes through the last-superadmin guard", asy
     const em = orm.em.fork();
     const admin = await createUser(
       em,
-      { username: "sole-admin", password: "pw123456", role: "superadmin" },
+      { username: "sole-admin", password: "pw123456", isSuperadmin: true },
       SECRET_KEY,
     );
 
@@ -156,7 +156,7 @@ test("deactivateUser: last active superadmin raises ConflictError, refresh token
     const em = orm.em.fork();
     const admin = await createUser(
       em,
-      { username: "last-admin", password: "pw123456", role: "superadmin" },
+      { username: "last-admin", password: "pw123456", isSuperadmin: true },
       SECRET_KEY,
     );
     const session = await seedSession(em, admin);
@@ -177,12 +177,12 @@ test("deactivateUser: non-last superadmin deactivates and revokes all its refres
     const em = orm.em.fork();
     const adminA = await createUser(
       em,
-      { username: "admin-a", password: "pw123456", role: "superadmin" },
+      { username: "admin-a", password: "pw123456", isSuperadmin: true },
       SECRET_KEY,
     );
     await createUser(
       em,
-      { username: "admin-b", password: "pw123456", role: "superadmin" },
+      { username: "admin-b", password: "pw123456", isSuperadmin: true },
       SECRET_KEY,
     );
     const session = await seedSession(em, adminA);
@@ -211,7 +211,7 @@ test("changePassword: wrong current password raises InvalidCredentialsError, not
     const em = orm.em.fork();
     const user = await createUser(
       em,
-      { username: "dave", password: "correct-pw12", role: "regular" },
+      { username: "dave", password: "correct-pw12" },
       SECRET_KEY,
     );
     const session = await seedSession(em, user);
@@ -237,7 +237,7 @@ test("changePassword: correct current password rotates the hash, clears must_cha
     const em = orm.em.fork();
     const user = await createUser(
       em,
-      { username: "erin", password: "correct-pw12", role: "regular", mustChangePassword: true },
+      { username: "erin", password: "correct-pw12", mustChangePassword: true },
       SECRET_KEY,
     );
     const session = await seedSession(em, user);
@@ -278,7 +278,7 @@ test("golden case 16: bootstrapSuperadminIfNeeded creates a superadmin with must
 
     assert.ok(created !== null);
     assert.equal(created.username, "admin");
-    assert.equal(created.role, "superadmin");
+    assert.equal(created.isSuperadmin, true);
     assert.equal(created.mustChangePassword, true);
 
     const count = await em.fork().count(User, {});
@@ -307,7 +307,7 @@ test("golden case 16: bootstrapSuperadminIfNeeded is a no-op once the users tabl
     const em = orm.em.fork();
     await createUser(
       em,
-      { username: "existing", password: "pw123456", role: "regular" },
+      { username: "existing", password: "pw123456" },
       SECRET_KEY,
     );
 
@@ -331,7 +331,7 @@ test("golden case 17: deactivating the final active superadmin conflicts; deacti
     const em = orm.em.fork();
     const solo = await createUser(
       em,
-      { username: "solo-admin", password: "pw123456", role: "superadmin" },
+      { username: "solo-admin", password: "pw123456", isSuperadmin: true },
       SECRET_KEY,
     );
 
@@ -340,7 +340,7 @@ test("golden case 17: deactivating the final active superadmin conflicts; deacti
 
     const second = await createUser(
       em,
-      { username: "second-admin", password: "pw123456", role: "superadmin" },
+      { username: "second-admin", password: "pw123456", isSuperadmin: true },
       SECRET_KEY,
     );
     const session = await seedSession(em, solo);
@@ -382,11 +382,17 @@ test("golden fixture a_user_create: createUser's shape matches the captured Pyth
     const em = orm.em.fork();
     const user = await createUser(
       em,
-      { username: "alice", role: "member", email: "alice@example.com", password: "irrelevant-pw1" },
+      { username: "alice", isSuperadmin: false, email: "alice@example.com", password: "irrelevant-pw1" },
       SECRET_KEY,
     );
 
-    assert.equal(user.role, fixture.captured_outputs.role_stored_verbatim);
+    // `role_stored_verbatim` ("member") in the golden fixture captured Python's free-text `role`
+    // column round-tripping an arbitrary string (the DB column had no CHECK constraint) -- purely
+    // an incidental crypto/hash-shape test input, not a real role value ever assigned in
+    // production. Phase I.5 replaces `role` with `isSuperadmin: boolean`, which has no equivalent
+    // "store an arbitrary string verbatim" shape to cross-check, so this one assertion from the
+    // original parity fixture no longer applies; the rest of this test (hash prefix, DEK length,
+    // UUID shape) still does and is unaffected by the RBAC reshape.
     assert.ok(
       user.passwordHash.startsWith(fixture.captured_outputs.password_hash_prefix as string),
     );

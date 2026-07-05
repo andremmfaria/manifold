@@ -151,7 +151,7 @@ test("golden 19f (HTTP): a request with a sid tied to an idle-expired session 40
   try {
     const user = await makeUser(orm);
     const session = await seedSession(orm, user.id, { idleExpiresAt: new Date(Date.now() - 1000) });
-    const token = await signTestAccessToken({ sub: user.id, role: user.role, sid: session.id });
+    const token = await signTestAccessToken({ sub: user.id, isSuperadmin: user.isSuperadmin, sid: session.id });
     const app = buildTestApp(orm);
     const res = await requestJson(app, { method: "GET", path: "/api/v1/accounts", bearer: token });
     assert.equal(res.status, 401);
@@ -166,7 +166,7 @@ test("golden 19g (HTTP): a request with a sid tied to a revoked session 401s wit
   try {
     const user = await makeUser(orm);
     const session = await seedSession(orm, user.id, { revokedAt: new Date() });
-    const token = await signTestAccessToken({ sub: user.id, role: user.role, sid: session.id });
+    const token = await signTestAccessToken({ sub: user.id, isSuperadmin: user.isSuperadmin, sid: session.id });
     const app = buildTestApp(orm);
     const res = await requestJson(app, { method: "GET", path: "/api/v1/accounts", bearer: token });
     assert.equal(res.status, 401);

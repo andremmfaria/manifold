@@ -131,7 +131,7 @@ async function seedConnection(orm: Awaited<ReturnType<typeof makeOrm>>) {
   const em = orm.em.fork();
   const user = await createUser(
     em,
-    { username: "alice", password: "pw123456", role: "regular" },
+    { username: "alice", password: "pw123456" },
     SECRET_KEY,
   );
   const connectionId = await withUserDek(em, user.id, SECRET_KEY, async (ownerEm) => {
@@ -201,7 +201,7 @@ test("performSync: re-running against the same fixture data dedups transactions 
     const em0 = orm.em.fork();
     const user = await createUser(
       em0,
-      { username: "bob", password: "pw123456", role: "regular" },
+      { username: "bob", password: "pw123456" },
       SECRET_KEY,
     );
     const connectionId = await withUserDek(em0, user.id, SECRET_KEY, async (ownerEm) => {
@@ -256,7 +256,7 @@ test("performSync: a SyncError marks the run failed and sets connection.status=e
     const em = orm.em.fork();
     const user = await createUser(
       em,
-      { username: "carol", password: "pw123456", role: "regular" },
+      { username: "carol", password: "pw123456" },
       SECRET_KEY,
     );
     const connectionId = await withUserDek(em, user.id, SECRET_KEY, async (ownerEm) => {
@@ -297,7 +297,7 @@ test("performSync: a ProviderAuthError marks the run failed and flips the connec
     const em = orm.em.fork();
     const user = await createUser(
       em,
-      { username: "dave", password: "pw123456", role: "regular" },
+      { username: "dave", password: "pw123456" },
       SECRET_KEY,
     );
     const connectionId = await withUserDek(em, user.id, SECRET_KEY, async (ownerEm) => {

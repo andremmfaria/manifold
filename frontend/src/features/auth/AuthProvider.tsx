@@ -16,7 +16,7 @@ export type PasswordPayload = ChangePasswordRequest
 export type AuthContextValue = {
   isAuthenticated: boolean
   id: string | null
-  role: string | null
+  isSuperadmin: boolean
   username: string | null
   firstName: string | null
   lastName: string | null
@@ -44,7 +44,7 @@ function deadlineFromSeconds(seconds: number): string {
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isAuthenticated, setIsAuthenticated] = useState(false)
   const [id, setId] = useState<string | null>(null)
-  const [role, setRole] = useState<string | null>(null)
+  const [isSuperadmin, setIsSuperadmin] = useState(false)
   const [username, setUsername] = useState<string | null>(null)
   const [firstName, setFirstName] = useState<string | null>(null)
   const [lastName, setLastName] = useState<string | null>(null)
@@ -56,7 +56,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   function setUnauthenticated() {
     setIsAuthenticated(false)
     setId(null)
-    setRole(null)
+    setIsSuperadmin(false)
     setUsername(null)
     setFirstName(null)
     setLastName(null)
@@ -81,7 +81,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setSessionHint()
     setIsAuthenticated(true)
     setId(me.id)
-    setRole(me.role)
+    setIsSuperadmin(me.is_superadmin)
     setUsername(me.username)
     setFirstName(me.first_name ?? null)
     setLastName(me.last_name ?? null)
@@ -112,7 +112,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     () => ({
       isAuthenticated,
       id,
-      role,
+      isSuperadmin,
       username,
       firstName,
       lastName,
@@ -154,7 +154,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isAuthenticated,
       id,
       mustChangePassword,
-      role,
+      isSuperadmin,
       username,
       firstName,
       lastName,

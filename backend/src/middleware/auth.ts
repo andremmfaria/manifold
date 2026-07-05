@@ -240,7 +240,7 @@ export const requireSuperadmin: RequestHandler = (req, _res, next) => {
     next(new AuthError());
     return;
   }
-  if (req.authUser.role !== "superadmin") {
+  if (!req.authUser.isSuperadmin) {
     next(new ForbiddenError("forbidden"));
     return;
   }

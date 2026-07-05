@@ -9,13 +9,16 @@
  */
 import { SignJWT, jwtVerify } from "jose";
 
-/** Mirrors the exact claim set `auth.py::_issue_access_token` puts on the token: `sub`, `role`,
- *  `sid`, `exp`. `jose`'s `JWTPayload` types these as `unknown` by default; this project always
- *  controls both signer and verifier, so a direct cast (not a runtime schema validator) is used,
- *  same as Python's own untyped `dict` payload. */
+/** Mirrors the claim set `auth.py::_issue_access_token` puts on the token: `sub`, `sid`, `exp`,
+ *  plus `is_superadmin` (Phase I.5 -- replaces the legacy `role` string claim; nothing in this
+ *  codebase ever reads the claim back for an authorization decision, checked directly against
+ *  `middleware/auth.ts` -- every request re-loads `req.authUser` fresh from the DB, so this is
+ *  informational only, safe to rename during the I.5 reshape). `jose`'s `JWTPayload` types these
+ *  as `unknown` by default; this project always controls both signer and verifier, so a direct
+ *  cast (not a runtime schema validator) is used, same as Python's own untyped `dict` payload. */
 export interface AccessTokenClaims {
   sub: string;
-  role: string;
+  is_superadmin: boolean;
   sid?: string;
   exp: number;
   [key: string]: unknown;
@@ -34,19 +37,19 @@ export async function verifyAccessToken(token: string, jwtKey: Buffer): Promise<
 
 /**
  * Node port of `auth.py::_issue_access_token`. Phase F2.1's job (this module previously only
- * verified -- see the file's top doc comment). Claims exactly match the Python payload shape:
- * `sub` (user id), `role`, `sid` (session id), `exp` (absolute expiry, seconds since epoch).
- * `jose`'s `SignJWT` computes `exp` from `setExpirationTime`, given either a relative string or an
+ * verified -- see the file's top doc comment). Claims: `sub` (user id), `is_superadmin`
+ * (Phase I.5), `sid` (session id), `exp` (absolute expiry, seconds since epoch). `jose`'s
+ * `SignJWT` computes `exp` from `setExpirationTime`, given either a relative string or an
  * absolute numeric (seconds) value -- an absolute epoch-seconds number is passed here so the exact
  * `expiresInSeconds`-from-now math stays in this function, not spread across callers.
  */
 export async function issueAccessToken(
-  claims: { sub: string; role: string; sid: string },
+  claims: { sub: string; isSuperadmin: boolean; sid: string },
   jwtKey: Buffer,
   expiresInSeconds: number,
 ): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
-  return new SignJWT({ sub: claims.sub, role: claims.role, sid: claims.sid })
+  return new SignJWT({ sub: claims.sub, is_superadmin: claims.isSuperadmin, sid: claims.sid })
     .setProtectedHeader({ alg: "HS256" })
     .setExpirationTime(now + expiresInSeconds)
     .sign(jwtKey);

@@ -126,7 +126,8 @@ test("listCards: fans out across an AccountAccess grant -- a grantee sees BOTH t
     grantEm.create(AccountAccess, {
       ownerUser: grantEm.getReference(User, owner.id),
       granteeUser: grantEm.getReference(User, grantee.id),
-      role: "viewer",
+      resourceGroup: "cards",
+      level: "R",
       grantedAt: new Date(),
     });
     await grantEm.flush();

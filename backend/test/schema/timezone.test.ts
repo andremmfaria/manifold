@@ -44,7 +44,7 @@ test("SQLite datetime column round-trips a UTC instant exactly under a non-UTC p
     const user = em.create(User, {
       username: "tz-test",
       passwordHash: "x",
-      role: "member",
+      isSuperadmin: false,
       isActive: true,
       mustChangePassword: false,
       encryptedDek: Buffer.alloc(0),
@@ -116,7 +116,7 @@ async function verifyDialectTimezoneRoundTrip(dialect: "postgresql" | "mariadb",
     const user = em.create(User, {
       username: `tz-${dialect}-${Date.now()}`,
       passwordHash: "x",
-      role: "member",
+      isSuperadmin: false,
       isActive: true,
       mustChangePassword: false,
       encryptedDek: Buffer.alloc(0),

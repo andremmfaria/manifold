@@ -35,7 +35,7 @@ test("golden case 15: sweepStaleSyncRuns fails only running runs stuck for >2h; 
     const em = orm.em.fork();
     const user = await createUser(
       em,
-      { username: "alice", password: "pw123456", role: "regular" },
+      { username: "alice", password: "pw123456" },
       SECRET_KEY,
     );
     const connection = await withUserDek(em, user.id, SECRET_KEY, async (ownerEm) => {
@@ -132,7 +132,7 @@ test("runStartupLifecycle: is a no-op bootstrap once a user already exists, and 
     const em = orm.em.fork();
     await createUser(
       em,
-      { username: "existing", password: "pw123456", role: "regular" },
+      { username: "existing", password: "pw123456" },
       SECRET_KEY,
     );
 

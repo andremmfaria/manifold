@@ -56,7 +56,7 @@ export function createEventsHandlers(deps: HandlerDeps): { routes: HandlerRoute[
     void (async () => {
       const user = req.authUser!;
       const em: EntityManager = req.authEm!;
-      const scope = await getAccessibleScope(em, user.id);
+      const scope = await getAccessibleScope(em, user.id, "events", "R");
 
       const merged = await queryPerOwner(em, scope, secretKey, (ownerEm, ownerId) =>
         ownerEm.find(Event, { user: ownerId } as never),
@@ -79,7 +79,7 @@ export function createEventsHandlers(deps: HandlerDeps): { routes: HandlerRoute[
       if (row === null || ownerId === null) {
         throw new OutOfScopeError();
       }
-      const scope = await getAccessibleScope(em, user.id);
+      const scope = await getAccessibleScope(em, user.id, "events", "R");
       assertInScope(scope, ownerId);
 
       const item = await withUserDek(em, ownerId, secretKey, (ownerEm) =>
