@@ -20,8 +20,10 @@ import {
 
 // Moved from the old standalone `/settings/security` route into the Admin > Security policy
 // tab (plan §8 Phase 4 item 4, C-12). This existing idle-timeout control is kept fully
-// functional; Phase I.8 added the password/lockout policy config below. MFA enforcement is
-// still a stub cross-referencing Phase I.4 (passkeys/2FA, landing separately).
+// functional; Phase I.8 added the password/lockout policy config below (still config-only, not
+// enforced anywhere -- see the banner). Per-user 2FA/passkey enrollment (Phase I.4) lives on the
+// Personal > Security tab instead (`settings/sessions.tsx`) -- this is the instance-wide ADMIN
+// policy page, not where an individual user manages their own 2nd factor.
 export const settingsSecurityRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings/admin/security-policy',
@@ -153,10 +155,9 @@ function SecuritySettingsPage() {
           </p>
         </div>
 
-        <NotYetAvailableBanner phaseRef="Phase I.4">
+        <NotYetAvailableBanner phaseRef="Phase I.8">
           Password rules and lockout thresholds below are enforced nowhere yet — no login,
-          password-change, or user-creation path in this app currently checks them. MFA
-          enforcement is a separate, not-yet-built feature.
+          password-change, or user-creation path in this app currently checks them.
         </NotYetAvailableBanner>
 
         <form onSubmit={handleSave} className="space-y-8">
