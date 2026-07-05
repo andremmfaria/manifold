@@ -1,3 +1,7 @@
+/**
+ * @deprecated Unused today (no consumers) and superseded by
+ * `src/generated/direct-debits/direct-debits.ts`. Kept for rollback safety per the plan.
+ */
 import { client } from './client'
 
 export interface DirectDebit {

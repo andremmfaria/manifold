@@ -1,6 +1,7 @@
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
+import type { Card as CardModel } from '@/generated/models'
 
-export function CardDetail({ card }: { card: any }) {
+export function CardDetail({ card }: { card: CardModel }) {
   return (
     <Card>
       <CardHeader>

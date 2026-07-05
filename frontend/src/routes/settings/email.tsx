@@ -1,8 +1,9 @@
 import { createRoute, redirect } from '@tanstack/react-router'
 import { rootRoute } from '../__root'
 import { AppShell } from '@/components/layout/AppShell'
+import { SettingsTabs } from '@/components/layout/SettingsTabs'
 import type { AuthContextValue } from '@/features/auth/AuthProvider'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -25,18 +26,22 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import {
-  getEmailSettings,
+  useGetEmailSettings,
+  getGetEmailSettingsQueryKey,
   updateEmailSettings,
   testEmailSettings,
-  listSuppressions,
-  addSuppression,
-  removeSuppression,
-} from '@/api/email_settings'
-import type { EmailSettingsUpdateRequest } from '@/types/email_settings'
+  useListEmailSuppressions,
+  createEmailSuppression,
+  deleteEmailSuppression,
+  getListEmailSuppressionsQueryKey,
+} from '@/generated/email-settings/email-settings'
+import type { EmailSettingsUpdateRequest } from '@/generated/models'
 
+// Moved from the old standalone `/settings/email` route into the Admin > Email tab (plan §8
+// Phase 4 item 4). Existing email-settings functionality is kept fully functional, unchanged.
 export const settingsEmailRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/settings/email',
+  path: '/settings/admin/email',
   beforeLoad: ({
     context,
     location,
@@ -47,7 +52,7 @@ export const settingsEmailRoute = createRoute({
     if (!context.auth.isAuthenticated)
       throw redirect({ to: '/login', search: { redirect: location.href } })
     if (context.auth.mustChangePassword) throw redirect({ to: '/change-password' })
-    if (context.auth.role !== 'superadmin') throw redirect({ to: '/settings/access' })
+    if (context.auth.role !== 'superadmin') throw redirect({ to: '/settings/personal' })
   },
   component: EmailSettingsPage,
 })
@@ -138,12 +143,7 @@ function emptyBrevo(): BrevoConfig {
 }
 
 type AnyProviderConfig =
-  | SmtpConfig
-  | SesConfig
-  | ResendConfig
-  | PostmarkConfig
-  | MailgunConfig
-  | BrevoConfig
+  SmtpConfig | SesConfig | ResendConfig | PostmarkConfig | MailgunConfig | BrevoConfig
 
 /** Build the config dict to send to the API. Secret fields sent as '' mean "keep existing". */
 function buildConfig(provider: Provider, cfg: AnyProviderConfig): Record<string, unknown> {
@@ -195,10 +195,8 @@ function buildConfig(provider: Provider, cfg: AnyProviderConfig): Record<string,
 function EmailSettingsPage() {
   const queryClient = useQueryClient()
 
-  const { data: settings, isLoading } = useQuery({
-    queryKey: ['email-settings'],
-    queryFn: getEmailSettings,
-  })
+  const { data: settingsResult, isLoading } = useGetEmailSettings()
+  const settings = settingsResult?.status === 200 ? settingsResult.data : undefined
 
   // ── provider + config state ───────────────────────────────────────────────
   const [provider, setProvider] = useState<Provider>('smtp')
@@ -266,10 +264,14 @@ function EmailSettingsPage() {
 
   // ── save mutation ─────────────────────────────────────────────────────────
   const saveMutation = useMutation({
-    mutationFn: (req: EmailSettingsUpdateRequest) => updateEmailSettings(req),
+    mutationFn: async (req: EmailSettingsUpdateRequest) => {
+      const result = await updateEmailSettings(req)
+      if (result.status !== 200) throw new Error('failed to save email settings')
+      return result.data
+    },
     onSuccess: () => {
       toast.success('Email settings saved')
-      queryClient.invalidateQueries({ queryKey: ['email-settings'] })
+      queryClient.invalidateQueries({ queryKey: getGetEmailSettingsQueryKey() })
       // allow re-hydration after save
       setHydrated(false)
     },
@@ -289,15 +291,19 @@ function EmailSettingsPage() {
     saveMutation.mutate({
       provider,
       config: buildConfig(provider, cfgMap[provider]),
-      from_address: fromAddress || null,
-      from_name: fromName || null,
+      from_address: fromAddress || undefined,
+      from_name: fromName || undefined,
     })
   }
 
   // ── test email ────────────────────────────────────────────────────────────
   const [testAddress, setTestAddress] = useState('')
   const testMutation = useMutation({
-    mutationFn: (addr: string) => testEmailSettings(addr),
+    mutationFn: async (addr: string) => {
+      const result = await testEmailSettings({ to_address: addr })
+      if (result.status !== 200) throw new Error('failed to send test email')
+      return result.data
+    },
     onSuccess: (result) => {
       if (result.ok) {
         toast.success('Test email sent')
@@ -309,22 +315,48 @@ function EmailSettingsPage() {
   })
 
   // ── suppressions ─────────────────────────────────────────────────────────
-  const { data: suppressions } = useQuery({
-    queryKey: ['email-suppressions'],
-    queryFn: () => listSuppressions(1),
+  // Phase G task 4 fix: was hardcoded to page 1 — real pagination UI below.
+  const [suppressionsPage, setSuppressionsPage] = useState(1)
+  const SUPPRESSIONS_PAGE_SIZE = 20
+  const { data: suppressionsResult } = useListEmailSuppressions({
+    page: suppressionsPage,
+    page_size: SUPPRESSIONS_PAGE_SIZE,
   })
+  const suppressions = suppressionsResult?.status === 200 ? suppressionsResult.data : undefined
+  const suppressionsTotalPages = suppressions
+    ? Math.max(1, Math.ceil(suppressions.total / suppressions.page_size))
+    : 1
 
   const removeMutation = useMutation({
-    mutationFn: (id: string) => removeSuppression(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['email-suppressions'] }),
+    mutationFn: async (id: string) => {
+      const result = await deleteEmailSuppression(id)
+      if (result.status !== 204) throw new Error('failed to remove suppression')
+      return result.data
+    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: getListEmailSuppressionsQueryKey({
+          page: suppressionsPage,
+          page_size: SUPPRESSIONS_PAGE_SIZE,
+        }),
+      }),
     onError: () => toast.error('Failed to remove suppression'),
   })
 
   const [blockAddress, setBlockAddress] = useState('')
   const addMutation = useMutation({
-    mutationFn: (addr: string) => addSuppression(addr, 'manual'),
+    mutationFn: async (addr: string) => {
+      const result = await createEmailSuppression({ address: addr, reason: 'manual' })
+      if (result.status !== 200) throw new Error('failed to add suppression')
+      return result.data
+    },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['email-suppressions'] })
+      queryClient.invalidateQueries({
+        queryKey: getListEmailSuppressionsQueryKey({
+          page: suppressionsPage,
+          page_size: SUPPRESSIONS_PAGE_SIZE,
+        }),
+      })
       setBlockAddress('')
     },
     onError: () => toast.error('Failed to add suppression'),
@@ -345,10 +377,16 @@ function EmailSettingsPage() {
     <AppShell>
       <div className="p-6 max-w-2xl mx-auto space-y-8">
         <div>
-          <h2 className="text-2xl font-semibold tracking-tight text-foreground">Email Settings</h2>
+          <h2 className="text-2xl font-semibold tracking-tight text-foreground">Settings</h2>
           <p className="mt-1 text-muted-foreground">
-            Configure the outbound mail provider (Superadmin only).
+            Instance-wide administration (Superadmin only).
           </p>
+        </div>
+        <SettingsTabs section="admin" />
+
+        <div>
+          <h2 className="text-2xl font-semibold tracking-tight text-foreground">Email Settings</h2>
+          <p className="mt-1 text-muted-foreground">Configure the outbound mail provider.</p>
         </div>
 
         {/* ── Main settings form ─────────────────────────────────────────── */}
@@ -805,6 +843,35 @@ function EmailSettingsPage() {
                 )}
               </TableBody>
             </Table>
+
+            {/* Pagination (Phase G task 4 fix — was hardcoded to page 1) */}
+            {suppressions && suppressions.total > 0 && (
+              <div className="flex items-center justify-between text-sm text-muted-foreground">
+                <span>
+                  Page {suppressions.page} of {suppressionsTotalPages} ({suppressions.total} total)
+                </span>
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={suppressionsPage <= 1}
+                    onClick={() => setSuppressionsPage((p) => Math.max(1, p - 1))}
+                  >
+                    Previous
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={suppressionsPage >= suppressionsTotalPages}
+                    onClick={() => setSuppressionsPage((p) => Math.min(suppressionsTotalPages, p + 1))}
+                  >
+                    Next
+                  </Button>
+                </div>
+              </div>
+            )}
 
             {/* Manual block row */}
             <div className="flex items-end gap-3 border-t pt-4">

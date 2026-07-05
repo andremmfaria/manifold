@@ -1,5 +1,5 @@
 import { Calendar } from 'lucide-react'
-import type { DashboardSummary } from '@/types/dashboard'
+import type { DashboardSummary } from '@/generated/models'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 
@@ -22,7 +22,9 @@ export function UpcomingDebitsWidget({ debits }: { debits: DashboardSummary['upc
                     {debit.label || 'Recurring Debit'}
                   </p>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    {new Date(debit.next_predicted_at).toLocaleDateString()}
+                    {debit.next_predicted_at
+                      ? new Date(debit.next_predicted_at).toLocaleDateString()
+                      : '—'}
                     {debit.confidence && (
                       <Badge variant="secondary" className="ml-1.5 text-xs">
                         {Math.round(debit.confidence * 100)}%

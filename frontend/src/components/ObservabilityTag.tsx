@@ -6,17 +6,20 @@ interface ObservabilityTagProps {
 }
 
 export function ObservabilityTag({ sourceType, className }: ObservabilityTagProps) {
-  let color = 'bg-gray-100 text-gray-600'
+  // Only teal (confirmed/observed data) or grayscale (derived data) —
+  // design-brief.md §3 forbids any other hue for this kind of
+  // differentiation, so inferred/predicted are distinguished by label only.
+  let color = 'bg-muted text-muted-foreground'
   let label = sourceType
 
   if (sourceType.toLowerCase() === 'observed') {
-    color = 'bg-green-100 text-green-800'
+    color = 'bg-primary/10 text-primary'
     label = 'Observed'
   } else if (sourceType.toLowerCase() === 'inferred') {
-    color = 'bg-blue-100 text-blue-800'
+    color = 'bg-muted text-muted-foreground'
     label = 'Inferred'
   } else if (sourceType.toLowerCase() === 'predicted') {
-    color = 'bg-purple-100 text-purple-800'
+    color = 'bg-muted text-muted-foreground'
     label = 'Predicted'
   }
 

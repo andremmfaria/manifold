@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { GitMerge, X } from 'lucide-react'
-import type { Account } from '@/api/accounts'
-import type { SuggestionItem } from '@/api/identities'
+import { GitMerge, ListChecks, X } from 'lucide-react'
+import type { Account, SuggestionItem } from '@/generated/models'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { useDismissSuggestion } from './useIdentities'
+import { MergeReviewModal } from './MergeReviewModal'
 
 type Props = {
   suggestions: SuggestionItem[]
@@ -22,6 +22,7 @@ function accountLabel(accounts: Account[], id: string): string {
 export function MergeSuggestionsBar({ suggestions, accounts, onMerge }: Props) {
   const dismiss = useDismissSuggestion()
   const [writeDnm, setWriteDnm] = useState<Record<string, boolean>>({})
+  const [reviewOpen, setReviewOpen] = useState(false)
 
   if (suggestions.length === 0) return null
 
@@ -31,6 +32,22 @@ export function MergeSuggestionsBar({ suggestions, accounts, onMerge }: Props) {
 
   return (
     <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-muted-foreground">
+          {suggestions.length} possible duplicate {suggestions.length !== 1 ? 'pairs' : 'pair'} —
+          review below.
+        </p>
+        <Button size="sm" variant="outline" onClick={() => setReviewOpen(true)}>
+          <ListChecks className="h-4 w-4" />
+          Review all
+        </Button>
+      </div>
+      <MergeReviewModal
+        open={reviewOpen}
+        onOpenChange={setReviewOpen}
+        suggestions={suggestions}
+        accounts={accounts}
+      />
       {suggestions.map((s) => {
         const key = pairKey(s)
         const isDismissing = dismiss.isPending

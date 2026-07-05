@@ -1,4 +1,4 @@
-import type { Alarm } from '@/types/alarm'
+import type { Alarm } from '@/generated/models'
 import { AlarmStateBadge } from './AlarmStateBadge'
 import { BellOff, BellRing } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'

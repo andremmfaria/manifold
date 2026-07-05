@@ -1,11 +1,11 @@
 import type { ColumnDef } from '@tanstack/react-table'
-import { useQuery } from '@tanstack/react-query'
-import { getAlarmHistory } from '@/api/alarms'
+import { useGetAlarmHistory } from '@/generated/alarms/alarms'
+import type { AlarmEvaluationHistoryItem } from '@/generated/models'
 import { AlarmStateBadge } from './AlarmStateBadge'
 import { Badge } from '@/components/ui/badge'
 import { DataTable } from '@/components/ui/data-table'
 
-const columns: ColumnDef<any, any>[] = [
+const columns: ColumnDef<AlarmEvaluationHistoryItem, unknown>[] = [
   {
     id: 'evaluated_at',
     accessorKey: 'evaluated_at',
@@ -23,15 +23,14 @@ const columns: ColumnDef<any, any>[] = [
     meta: { label: 'Result' },
     header: 'Result',
     cell: ({ row }) => (
+      // `result` is a boolean (matched the condition or not) -- not the string 'PASS' the old
+      // hand-written code compared against (a silent always-false bug against the real
+      // contract, see generated/models/alarmEvaluationHistoryItem.ts).
       <Badge
-        variant={row.original.result === 'PASS' ? 'outline' : 'destructive'}
-        className={
-          row.original.result === 'PASS'
-            ? 'border-green-500/50 bg-green-500/10 text-green-600 dark:text-green-400'
-            : undefined
-        }
+        variant={row.original.result ? 'outline' : 'destructive'}
+        className={row.original.result ? 'border-primary/50 bg-primary/10 text-primary' : undefined}
       >
-        {row.original.result}
+        {row.original.result ? 'PASS' : 'FAIL'}
       </Badge>
     ),
   },
@@ -42,9 +41,9 @@ const columns: ColumnDef<any, any>[] = [
     header: 'State Transition',
     cell: ({ row }) => (
       <div className="flex items-center gap-2">
-        <AlarmStateBadge state={row.original.previous_state} />
+        <AlarmStateBadge state={row.original.previous_state ?? 'ok'} />
         <span className="text-muted-foreground">→</span>
-        <AlarmStateBadge state={row.original.new_state} />
+        <AlarmStateBadge state={row.original.new_state ?? 'ok'} />
       </div>
     ),
   },
@@ -60,14 +59,12 @@ const columns: ColumnDef<any, any>[] = [
 ]
 
 export function AlarmHistory({ alarmId }: { alarmId: string }) {
-  const { data, isLoading } = useQuery({
-    queryKey: ['alarms', alarmId, 'history'],
-    queryFn: () => getAlarmHistory(alarmId),
-  })
+  const { data, isLoading } = useGetAlarmHistory(alarmId)
+  const items = data?.status === 200 ? data.data.items : []
 
   if (isLoading) return <div className="text-sm text-muted-foreground">Loading history...</div>
-  if (!data?.items?.length)
+  if (items.length === 0)
     return <div className="text-sm text-muted-foreground">No history available</div>
 
-  return <DataTable columns={columns} data={data.items} storageKey="alarm-history" />
+  return <DataTable columns={columns} data={items} storageKey="alarm-history" />
 }

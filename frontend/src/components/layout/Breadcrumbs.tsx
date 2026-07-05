@@ -2,8 +2,8 @@ import { Fragment } from 'react'
 import { Link, useRouterState } from '@tanstack/react-router'
 import { ChevronRight, Home } from 'lucide-react'
 
-// Maps a path segment to its human label. Segments not listed fall back to a
-// title-cased version of the raw value (covers dynamic ids like /accounts/abc123).
+// Maps a path segment to its human label. Segments not listed fall back to
+// title-case, unless the segment looks like a dynamic route id (see labelFor).
 const SEGMENT_LABELS: Record<string, string> = {
   connections: 'Connections',
   connect: 'Connect',
@@ -19,12 +19,29 @@ const SEGMENT_LABELS: Record<string, string> = {
   users: 'Users',
   access: 'Access',
   sessions: 'Sessions',
+  email: 'Email',
+  security: 'Security',
+}
+
+// A segment that looks like an id (UUID, or any run containing a digit) is a
+// route param (account/connection/alarm id, etc.) — shown verbatim so the value
+// stays recognizable. Anything else unmapped is a route slug we forgot to label;
+// title-case it instead of leaking a raw kebab-case path segment into the crumb.
+function looksLikeId(segment: string): boolean {
+  return /\d/.test(segment) || /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(segment)
+}
+
+function titleCase(segment: string): string {
+  return segment
+    .split('-')
+    .map((word) => (word ? word[0].toUpperCase() + word.slice(1) : word))
+    .join(' ')
 }
 
 function labelFor(segment: string): string {
-  // Known route slugs get a friendly label; anything else (dynamic ids like a
-  // hyphenated UUID) is shown verbatim so dashes are preserved.
-  return SEGMENT_LABELS[segment] ?? segment
+  if (SEGMENT_LABELS[segment]) return SEGMENT_LABELS[segment]
+  if (looksLikeId(segment)) return segment
+  return titleCase(segment)
 }
 
 export function Breadcrumbs() {

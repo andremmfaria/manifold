@@ -1,3 +1,9 @@
+/**
+ * @deprecated Phase G task 2: superseded by `src/generated/users/users.ts`. Kept for rollback
+ * safety per the plan, not for new use. Notably, its `role` field was hand-typed as `string`
+ * with no contract-derived enum — the exact opening for the ROLE_OPTIONS `user | admin |
+ * superadmin` bug fixed at re-point (real contract: `regular | superadmin`).
+ */
 import { client } from './client'
 
 export interface User {

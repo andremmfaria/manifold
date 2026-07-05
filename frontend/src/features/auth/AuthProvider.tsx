@@ -1,10 +1,21 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { authApi, type LoginPayload, type PasswordPayload } from '@/api/auth'
-import { clearSessionHint, hasSessionHint, setSessionHint } from '@/api/client'
+import {
+  login as loginRequest,
+  logout as logoutRequest,
+  getMe,
+  changePassword as changePasswordRequest,
+} from '@/generated/auth/auth'
+import type { LoginRequest, ChangePasswordRequest } from '@/generated/models'
+import { clearSessionHint, hasSessionHint, setSessionHint } from '@/lib/session-hint'
+import { onMustChangePasswordDetected } from '@/lib/must-change-password-bus'
+
+export type LoginPayload = LoginRequest
+export type PasswordPayload = ChangePasswordRequest
 
 export type AuthContextValue = {
   isAuthenticated: boolean
+  id: string | null
   role: string | null
   username: string | null
   firstName: string | null
@@ -32,6 +43,7 @@ function deadlineFromSeconds(seconds: number): string {
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isAuthenticated, setIsAuthenticated] = useState(false)
+  const [id, setId] = useState<string | null>(null)
   const [role, setRole] = useState<string | null>(null)
   const [username, setUsername] = useState<string | null>(null)
   const [firstName, setFirstName] = useState<string | null>(null)
@@ -43,6 +55,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   function setUnauthenticated() {
     setIsAuthenticated(false)
+    setId(null)
     setRole(null)
     setUsername(null)
     setFirstName(null)
@@ -58,34 +71,47 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUnauthenticated()
       return
     }
-    try {
-      const me = await authApi.me()
-      setSessionHint()
-      setIsAuthenticated(true)
-      setRole(me.role)
-      setUsername(me.username)
-      setFirstName(me.first_name)
-      setLastName(me.last_name)
-      setMustChangePassword(me.mustChangePassword)
-      // Prefer the skew-immune duration; fall back to the absolute timestamp only if
-      // an older backend doesn't send it.
-      if (me.idle_expires_in_seconds != null)
-        setIdleExpiresAt(deadlineFromSeconds(me.idle_expires_in_seconds))
-      else if (me.idle_expires_at !== undefined) setIdleExpiresAt(me.idle_expires_at ?? null)
-      if (me.idle_ttl_seconds !== undefined) setIdleTtlSeconds(me.idle_ttl_seconds ?? null)
-    } catch {
+    const result = await getMe()
+    if (result.status !== 200) {
       clearSessionHint()
       setUnauthenticated()
+      return
     }
+    const me = result.data
+    setSessionHint()
+    setIsAuthenticated(true)
+    setId(me.id)
+    setRole(me.role)
+    setUsername(me.username)
+    setFirstName(me.first_name ?? null)
+    setLastName(me.last_name ?? null)
+    // Contract field is `must_change_password` (snake_case) — the live Python backend actually
+    // serializes this camelCase (`mustChangePassword`), a pre-existing FE/BE inconsistency the
+    // Node contract deliberately corrects (see generated/models/meResponse.ts's doc comment).
+    // Reading the old camelCase name here would silently always read `undefined` against
+    // backend-node, breaking the forced-password-change gate entirely.
+    setMustChangePassword(me.must_change_password)
+    // Prefer the skew-immune duration; fall back to the absolute timestamp only if
+    // an older backend doesn't send it.
+    if (me.idle_expires_in_seconds != null)
+      setIdleExpiresAt(deadlineFromSeconds(me.idle_expires_in_seconds))
+    else if (me.idle_expires_at !== undefined) setIdleExpiresAt(me.idle_expires_at ?? null)
+    if (me.idle_ttl_seconds !== undefined) setIdleTtlSeconds(me.idle_ttl_seconds ?? null)
   }
 
   useEffect(() => {
     void refreshMe()
   }, [])
 
+  // Mid-session 403 must_change_password (e.g. an admin flips the flag while the user is
+  // already in the app) — see must-change-password-bus.ts. AppRouter's router.invalidate()
+  // effect (main.tsx) reacts to this state flip and redirects via the existing beforeLoad guards.
+  useEffect(() => onMustChangePasswordDetected(() => setMustChangePassword(true)), [])
+
   const value = useMemo<AuthContextValue>(
     () => ({
       isAuthenticated,
+      id,
       role,
       username,
       firstName,
@@ -101,24 +127,41 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Drop any cached query data from a previous session before the new
         // user loads, so user B never sees user A's accounts/transactions/etc.
         queryClient.clear()
-        await authApi.login(payload)
+        const result = await loginRequest(payload)
+        if (result.status !== 200) {
+          throw new Error('login failed')
+        }
         setSessionHint()
         await refreshMe()
       },
       logout: async () => {
-        await authApi.logout()
+        await logoutRequest()
         clearSessionHint()
         setUnauthenticated()
         // Wipe cached query data on the way out so the next user starts clean.
         queryClient.clear()
       },
       changePassword: async (payload) => {
-        await authApi.changePassword(payload)
+        const result = await changePasswordRequest(payload)
+        if (result.status !== 204) {
+          throw new Error('change password failed')
+        }
         await refreshMe()
       },
       refreshMe,
     }),
-    [isAuthenticated, mustChangePassword, role, username, firstName, lastName, idleExpiresAt, idleTtlSeconds, queryClient],
+    [
+      isAuthenticated,
+      id,
+      mustChangePassword,
+      role,
+      username,
+      firstName,
+      lastName,
+      idleExpiresAt,
+      idleTtlSeconds,
+      queryClient,
+    ],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

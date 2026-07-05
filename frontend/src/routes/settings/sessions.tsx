@@ -1,6 +1,8 @@
 import { createRoute, redirect } from '@tanstack/react-router'
 import { rootRoute } from '../__root'
 import { AppShell } from '@/components/layout/AppShell'
+import { SettingsTabs } from '@/components/layout/SettingsTabs'
+import { NotYetAvailable } from '@/components/NotYetAvailable'
 import type { AuthContextValue } from '@/features/auth/AuthProvider'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { client } from '@/api/client'
@@ -10,11 +12,21 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Monitor, Smartphone, Globe } from 'lucide-react'
 
+// Moved from the old standalone `/settings/sessions` route into the Personal > Security tab
+// (plan §8 Phase 4 item 4) — combined here with a passkeys/2FA stub (I.4). This existing
+// active-sessions feature is kept fully functional, unchanged.
 export const settingsSessionsRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/settings/sessions',
-  beforeLoad: ({ context, location }: { context: { auth: AuthContextValue }; location: { href: string } }) => {
-    if (!context.auth.isAuthenticated) throw redirect({ to: '/login', search: { redirect: location.href } })
+  path: '/settings/personal/security',
+  beforeLoad: ({
+    context,
+    location,
+  }: {
+    context: { auth: AuthContextValue }
+    location: { href: string }
+  }) => {
+    if (!context.auth.isAuthenticated)
+      throw redirect({ to: '/login', search: { redirect: location.href } })
     if (context.auth.mustChangePassword) throw redirect({ to: '/change-password' })
   },
   component: SessionsPage,
@@ -91,6 +103,12 @@ function SessionsPage() {
   return (
     <AppShell>
       <div className="p-6 max-w-4xl mx-auto space-y-8">
+        <div>
+          <h2 className="text-2xl font-semibold tracking-tight text-foreground">Settings</h2>
+          <p className="mt-1 text-muted-foreground">Manage your personal account settings.</p>
+        </div>
+        <SettingsTabs section="personal" />
+
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-2xl font-semibold tracking-tight text-foreground">
@@ -193,6 +211,12 @@ function SessionsPage() {
             ))}
           </div>
         )}
+
+        <NotYetAvailable
+          title="Passkeys & two-factor authentication"
+          description="Passkey and TOTP-based two-factor authentication aren't available yet."
+          phaseRef="Phase I.4"
+        />
       </div>
     </AppShell>
   )

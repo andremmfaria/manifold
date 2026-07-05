@@ -2,8 +2,9 @@ import type { ColumnDef } from '@tanstack/react-table'
 import { Badge } from '@/components/ui/badge'
 import { CardTitle } from '@/components/ui/card'
 import { DataTable } from '@/components/ui/data-table'
+import type { StandingOrder } from '@/generated/models'
 
-const columns: ColumnDef<any, any>[] = [
+const columns: ColumnDef<StandingOrder, unknown>[] = [
   {
     id: 'reference',
     accessorKey: 'reference',
@@ -62,7 +63,7 @@ const columns: ColumnDef<any, any>[] = [
   },
 ]
 
-export function StandingOrderList({ items }: { items: any[] }) {
+export function StandingOrderList({ items }: { items: StandingOrder[] }) {
   return (
     <DataTable
       columns={columns}

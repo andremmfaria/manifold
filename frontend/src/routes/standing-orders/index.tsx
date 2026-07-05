@@ -1,7 +1,6 @@
 import { createRoute, redirect } from '@tanstack/react-router'
 import { AppShell } from '@/components/layout/AppShell'
 import type { AuthContextValue } from '@/features/auth/AuthProvider'
-import { useAccounts } from '@/features/accounts/useAccounts'
 import { StandingOrderList } from '@/features/standing-orders/StandingOrderList'
 import { useStandingOrders } from '@/features/standing-orders/useStandingOrders'
 import { rootRoute } from '../__root'
@@ -11,18 +10,21 @@ import { Skeleton } from '@/components/ui/skeleton'
 export const standingOrdersRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/standing-orders',
-  beforeLoad: ({ context, location }: { context: { auth: AuthContextValue }; location: { href: string } }) => {
-    if (!context.auth.isAuthenticated) throw redirect({ to: '/login', search: { redirect: location.href } })
+  beforeLoad: ({
+    context,
+    location,
+  }: {
+    context: { auth: AuthContextValue }
+    location: { href: string }
+  }) => {
+    if (!context.auth.isAuthenticated)
+      throw redirect({ to: '/login', search: { redirect: location.href } })
   },
   component: StandingOrdersPage,
 })
 
 function StandingOrdersPage() {
-  const { data: accounts = [], isLoading: accountsLoading } = useAccounts()
-  const accountId = accounts[0]?.id || ''
-  const { data = [], isLoading: ordersLoading } = useStandingOrders(accountId)
-
-  const isLoading = accountsLoading || (!!accountId && ordersLoading)
+  const { data = [], isLoading } = useStandingOrders()
 
   return (
     <AppShell>
@@ -30,7 +32,7 @@ function StandingOrdersPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">Standing Orders</h1>
           <p className="mt-1 text-muted-foreground">
-            Scheduled recurring transfers from your connected account.
+            Scheduled recurring transfers across every account you can access.
           </p>
         </div>
 
@@ -40,10 +42,10 @@ function StandingOrdersPage() {
             <Skeleton className="h-10 w-full rounded-lg" />
             <Skeleton className="h-10 w-full rounded-lg" />
           </div>
-        ) : !accountId ? (
+        ) : data.length === 0 ? (
           <Card>
             <CardContent className="py-10 text-center text-muted-foreground text-sm">
-              No accounts yet. Connect an account to see standing orders.
+              No standing orders found.
             </CardContent>
           </Card>
         ) : (

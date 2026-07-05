@@ -1,3 +1,7 @@
+/**
+ * @deprecated Phase G task 2: superseded by `src/generated/dashboard/dashboard.ts`. Kept for
+ * rollback safety per the plan, not for new use.
+ */
 import { client } from './client'
 import type { DashboardSummary } from '../types/dashboard'
 

@@ -1,3 +1,9 @@
+/**
+ * @deprecated Phase G task 2: superseded by `src/generated/accounts/accounts.ts`. Kept for
+ * rollback safety per the plan, not for new use. Notably, this hand-written `list()` dropped
+ * pagination (`total`/`page`/`page_size`), silently truncating any user with >50 accounts — fixed
+ * in the generated re-point (`src/features/accounts/useAccounts.ts`).
+ */
 import { client } from './client'
 
 export type Account = {
@@ -32,8 +38,10 @@ export const accountsApi = {
     const response = await client.get<Account>(`/api/v1/accounts/${accountId}`)
     return response.data
   },
-  async balances(accountId: string) {
-    const response = await client.get(`/api/v1/accounts/${accountId}/balances`)
+  async balances(accountId: string, range?: { from?: string; to?: string }) {
+    const response = await client.get(`/api/v1/accounts/${accountId}/balances`, {
+      params: range,
+    })
     return response.data
   },
   async transactions(accountId: string) {

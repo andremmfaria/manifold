@@ -1,11 +1,12 @@
 import { createRoute, redirect, useNavigate } from '@tanstack/react-router'
 import { rootRoute } from '../__root'
 import { AppShell } from '@/components/layout/AppShell'
+import { SettingsTabs } from '@/components/layout/SettingsTabs'
+import { NotYetAvailable } from '@/components/NotYetAvailable'
 import type { AuthContextValue } from '@/features/auth/AuthProvider'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { useState, useMemo, useRef } from 'react'
 import { toast } from 'sonner'
-import { isAxiosError } from 'axios'
 import type { ColumnDef } from '@tanstack/react-table'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Badge } from '@/components/ui/badge'
@@ -30,12 +31,17 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { DataTable } from '@/components/ui/data-table'
-import { usersApi } from '@/api/users'
-import type { CreateUserRequest } from '@/api/users'
+import { useUsers, useCreateUser, useUpdateUser } from '@/features/users/useUsers'
+import { getListUsersQueryKey } from '@/generated/users/users'
+import { Role } from '@/generated/models'
+import type { User } from '@/generated/models'
 
+// Moved from the old standalone `/settings/users` route into the Admin > Users tab (plan §8
+// Phase 4 item 4). Existing user-management functionality is kept unchanged; an "Invite user"
+// stub is added per item 5 (R-e), cross-referencing Phase I.12.
 export const settingsUsersRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/settings/users',
+  path: '/settings/admin/users',
   beforeLoad: ({
     context,
     location,
@@ -46,31 +52,22 @@ export const settingsUsersRoute = createRoute({
     if (!context.auth.isAuthenticated)
       throw redirect({ to: '/login', search: { redirect: location.href } })
     if (context.auth.mustChangePassword) throw redirect({ to: '/change-password' })
-    if (context.auth.role !== 'superadmin') throw redirect({ to: '/settings/access' })
+    if (context.auth.role !== 'superadmin') throw redirect({ to: '/settings/personal' })
   },
   component: UsersPage,
 })
 
-interface User {
-  id: string
-  username: string
-  email: string | null
-  first_name: string | null
-  last_name: string | null
-  role: string
-  is_active: boolean
-  must_change_password: boolean
-  created_at: string
-}
-
-const ROLE_OPTIONS = ['user', 'admin', 'superadmin'] as const
+// Phase G task 4 fix: the real contract's `Role` enum is exactly `regular | superadmin`
+// (see generated/models/role.ts's own doc comment) — this used to be `user | admin | superadmin`,
+// which would 422 against the real backend for every value except `superadmin`.
+const ROLE_OPTIONS = [Role.regular, Role.superadmin] as const
 
 // ─── Bulk import ─────────────────────────────────────────────────────────────
 
 interface BulkRow {
   username: string
   password: string
-  role: string
+  role: Role
   email?: string | null
   first_name?: string | null
   last_name?: string | null
@@ -87,7 +84,7 @@ const BULK_TEMPLATE: BulkRow[] = [
   {
     username: 'alice',
     password: 'changeme123',
-    role: 'user',
+    role: Role.regular,
     email: 'alice@example.com',
     first_name: 'Alice',
     last_name: 'Smith',
@@ -135,7 +132,7 @@ function validateBulkRows(rows: unknown[]): { valid: BulkRow[]; errors: string[]
     valid.push({
       username: r.username as string,
       password: r.password as string,
-      role: r.role as string,
+      role: r.role as Role,
       email: (r.email as string | null | undefined) ?? null,
       first_name: (r.first_name as string | null | undefined) ?? null,
       last_name: (r.last_name as string | null | undefined) ?? null,
@@ -154,6 +151,7 @@ interface BulkImportResult {
 }
 
 function BulkImportDialog({ onImported }: { onImported: () => void }) {
+  const { mutateAsync: createUser } = useCreateUser()
   const [open, setOpen] = useState(false)
   const [parseErrors, setParseErrors] = useState<string[]>([])
   const [rows, setRows] = useState<BulkRow[]>([])
@@ -206,22 +204,22 @@ function BulkImportDialog({ onImported }: { onImported: () => void }) {
     setImporting(true)
     try {
       const results = await Promise.allSettled(
-        rows.map((row) => usersApi.create(row as CreateUserRequest)),
+        rows.map((row) =>
+          createUser({
+            username: row.username,
+            password: row.password,
+            role: row.role,
+            email: row.email ?? undefined,
+            first_name: row.first_name ?? undefined,
+            last_name: row.last_name ?? undefined,
+            must_change_password: row.must_change_password ?? false,
+          }),
+        ),
       )
       const failures: BulkFailure[] = []
       results.forEach((r, i) => {
         if (r.status === 'rejected') {
-          const err = r.reason
-          let message = 'Unknown error'
-          if (isAxiosError(err)) {
-            if (err.response?.status === 409) {
-              message = 'Username already exists'
-            } else if (err.response?.data?.detail) {
-              message = String(err.response.data.detail)
-            } else {
-              message = `HTTP ${err.response?.status ?? 'error'}`
-            }
-          }
+          const message = r.reason instanceof Error ? r.reason.message : 'Unknown error'
           failures.push({ index: i + 1, username: rows[i].username, message })
         }
       })
@@ -331,6 +329,33 @@ function BulkImportDialog({ onImported }: { onImported: () => void }) {
   )
 }
 
+// ─── Invite user (stub, R-e) ────────────────────────────────────────────────────
+// No email-invite flow exists yet — the button is a real, discoverable affordance (not a
+// dead/disabled control) that opens an explicit "not yet available" state, per the plan's
+// no-silent-gap rule. Cross-references Phase I.12, which lands the real invite flow.
+
+function InviteUserDialog() {
+  const [open, setOpen] = useState(false)
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant="outline">Invite user</Button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Invite user</DialogTitle>
+          <DialogDescription>Send an email invitation for someone to join.</DialogDescription>
+        </DialogHeader>
+        <NotYetAvailable
+          title="Email invites"
+          description="Inviting a user by email isn't available yet. Use Create User or Bulk add (JSON) below in the meantime."
+          phaseRef="Phase I.12"
+        />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 function UsersPage() {
@@ -341,47 +366,39 @@ function UsersPage() {
   const [email, setEmail] = useState('')
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
-  const [role, setRole] = useState('user')
+  const [role, setRole] = useState<Role>(Role.regular)
   const [mustChangePassword, setMustChangePassword] = useState(true)
 
-  const {
-    data: users,
-    isLoading,
-    error,
-  } = useQuery<User[]>({
-    queryKey: ['users'],
-    queryFn: () => usersApi.list(),
-  })
+  const { data: users, isLoading, error } = useUsers()
+  const createUserMutation = useCreateUser()
+  const deactivateUser = useUpdateUser()
 
-  const createUser = useMutation({
-    mutationFn: () =>
-      usersApi.create({
-        username,
-        password,
-        role,
-        email: email || null,
-        first_name: firstName || null,
-        last_name: lastName || null,
-        must_change_password: mustChangePassword,
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['users'] })
-      setUsername('')
-      setPassword('')
-      setEmail('')
-      setFirstName('')
-      setLastName('')
-      setRole('user')
-      setMustChangePassword(true)
-    },
-  })
-
-  const deactivateUser = useMutation({
-    mutationFn: (id: string) => usersApi.deactivate(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['users'] })
-    },
-  })
+  const createUser = {
+    ...createUserMutation,
+    mutate: () =>
+      createUserMutation.mutate(
+        {
+          username,
+          password,
+          role,
+          email: email || undefined,
+          first_name: firstName || undefined,
+          last_name: lastName || undefined,
+          must_change_password: mustChangePassword,
+        },
+        {
+          onSuccess: () => {
+            setUsername('')
+            setPassword('')
+            setEmail('')
+            setFirstName('')
+            setLastName('')
+            setRole(Role.regular)
+            setMustChangePassword(true)
+          },
+        },
+      ),
+  }
 
   const columns = useMemo<ColumnDef<User, any>[]>(
     () => [
@@ -439,7 +456,9 @@ function UsersPage() {
               <Button
                 variant="destructive"
                 size="xs"
-                onClick={() => deactivateUser.mutate(row.original.id)}
+                onClick={() =>
+                  deactivateUser.mutate({ userId: row.original.id, data: { is_active: false } })
+                }
                 disabled={deactivateUser.isPending}
               >
                 Deactivate
@@ -456,8 +475,19 @@ function UsersPage() {
     <AppShell>
       <div className="p-6 max-w-4xl mx-auto space-y-8">
         <div>
-          <h2 className="text-2xl font-semibold tracking-tight text-foreground">Users</h2>
-          <p className="mt-1 text-muted-foreground">Manage system users (Superadmin only).</p>
+          <h2 className="text-2xl font-semibold tracking-tight text-foreground">Settings</h2>
+          <p className="mt-1 text-muted-foreground">
+            Instance-wide administration (Superadmin only).
+          </p>
+        </div>
+        <SettingsTabs section="admin" />
+
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h2 className="text-2xl font-semibold tracking-tight text-foreground">Users</h2>
+            <p className="mt-1 text-muted-foreground">Manage system users.</p>
+          </div>
+          <InviteUserDialog />
         </div>
 
         {error && (
@@ -500,7 +530,9 @@ function UsersPage() {
             <div className="flex items-center justify-between">
               <CardTitle>Create User</CardTitle>
               <BulkImportDialog
-                onImported={() => queryClient.invalidateQueries({ queryKey: ['users'] })}
+                onImported={() =>
+                  queryClient.invalidateQueries({ queryKey: getListUsersQueryKey() })
+                }
               />
             </div>
           </CardHeader>
@@ -514,7 +546,7 @@ function UsersPage() {
             >
               {createUser.isError && (
                 <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3 text-sm text-destructive">
-                  Failed to create user
+                  {createUser.error instanceof Error ? createUser.error.message : 'Failed to create user'}
                 </div>
               )}
 
@@ -568,14 +600,16 @@ function UsersPage() {
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="role">Role</Label>
-                  <Select value={role} onValueChange={setRole}>
+                  <Select value={role} onValueChange={(v) => setRole(v as Role)}>
                     <SelectTrigger id="role" className="w-full">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="user">User</SelectItem>
-                      <SelectItem value="admin">Admin</SelectItem>
-                      <SelectItem value="superadmin">Superadmin</SelectItem>
+                      {ROLE_OPTIONS.map((r) => (
+                        <SelectItem key={r} value={r} className="capitalize">
+                          {r}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>

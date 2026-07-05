@@ -1,16 +1,28 @@
+import { useState } from 'react'
 import { createRoute, redirect, useParams } from '@tanstack/react-router'
 import { AppShell } from '@/components/layout/AppShell'
 import type { AuthContextValue } from '@/features/auth/AuthProvider'
 import { AccountCard } from '@/features/accounts/AccountCard'
 import { BalanceHistoryChart } from '@/features/accounts/BalanceHistoryChart'
+import {
+  resolveBalanceRange,
+  type BalanceRangePreset,
+} from '@/features/accounts/BalanceRangeSelector'
 import { useAccount, useBalanceHistory } from '@/features/accounts/useAccounts'
 import { rootRoute } from '../__root'
 
 export const accountDetailRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/accounts/$accountId',
-  beforeLoad: ({ context, location }: { context: { auth: AuthContextValue }; location: { href: string } }) => {
-    if (!context.auth.isAuthenticated) throw redirect({ to: '/login', search: { redirect: location.href } })
+  beforeLoad: ({
+    context,
+    location,
+  }: {
+    context: { auth: AuthContextValue }
+    location: { href: string }
+  }) => {
+    if (!context.auth.isAuthenticated)
+      throw redirect({ to: '/login', search: { redirect: location.href } })
   },
   component: AccountDetailPage,
 })
@@ -18,7 +30,8 @@ export const accountDetailRoute = createRoute({
 function AccountDetailPage() {
   const { accountId } = useParams({ from: '/accounts/$accountId' })
   const { data: account } = useAccount(accountId)
-  const { data: balances = [] } = useBalanceHistory(accountId)
+  const [range, setRange] = useState<BalanceRangePreset>('30d')
+  const { data: balances = [] } = useBalanceHistory(accountId, resolveBalanceRange(range))
   return (
     <AppShell>
       <div className="space-y-6 p-6 max-w-7xl mx-auto">
@@ -31,7 +44,11 @@ function AccountDetailPage() {
             <AccountCard account={account} />
           </div>
         ) : null}
-        <BalanceHistoryChart data={balances} />
+        <BalanceHistoryChart
+          data={balances.map((b) => ({ recorded_at: b.recorded_at, current: b.current ?? null }))}
+          range={range}
+          onRangeChange={setRange}
+        />
       </div>
     </AppShell>
   )

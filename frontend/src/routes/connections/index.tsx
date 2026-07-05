@@ -4,7 +4,11 @@ import { toast } from 'sonner'
 import { AppShell } from '@/components/layout/AppShell'
 import type { AuthContextValue } from '@/features/auth/AuthProvider'
 import { ConnectionCard } from '@/features/connections/ConnectionCard'
-import { useConnections, useSyncConnection } from '@/features/connections/useConnections'
+import {
+  useConnections,
+  useSyncConnection,
+  useReauthorizeConnection,
+} from '@/features/connections/useConnections'
 import { Button } from '@/components/ui/button'
 import { rootRoute } from '../__root'
 
@@ -21,8 +25,18 @@ function ConnectionsPage() {
   const { data = [] } = useConnections()
   const sync = useSyncConnection()
   const syncAll = useSyncConnection()
+  const reauthorize = useReauthorizeConnection()
   const navigate = useNavigate()
   const [isSyncingAll, setIsSyncingAll] = useState(false)
+
+  const handleReauthorize = (connectionId: string) => {
+    reauthorize.mutate(connectionId, {
+      onSuccess: (data) => {
+        window.location.href = data.auth_url
+      },
+      onError: () => toast.error('Failed to start re-authorization'),
+    })
+  }
 
   async function handleSyncAll() {
     setIsSyncingAll(true)
@@ -69,6 +83,8 @@ function ConnectionsPage() {
               key={connection.id}
               connection={connection}
               onSync={() => sync.mutate(connection.id)}
+              onReauthorize={() => handleReauthorize(connection.id)}
+              isReauthorizing={reauthorize.isPending}
             />
           ))}
         </div>

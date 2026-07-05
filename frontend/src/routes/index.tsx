@@ -1,32 +1,30 @@
 import { createRoute, redirect } from '@tanstack/react-router'
-import { useQuery } from '@tanstack/react-query'
 import { AppShell } from '@/components/layout/AppShell'
 import type { AuthContextValue } from '@/features/auth/AuthProvider'
 import { useAuth } from '@/features/auth/useAuth'
-import { getDashboardSummary } from '@/api/dashboard'
+import { useGetDashboardSummary } from '@/generated/dashboard/dashboard'
 import { rootRoute } from './__root'
 import { Skeleton } from '@/components/ui/skeleton'
 
 import { BalanceSummaryCard } from '@/features/dashboard/BalanceSummaryCard'
 import { AlarmStatusWidget } from '@/features/dashboard/AlarmStatusWidget'
 import { SyncStatusWidget } from '@/features/dashboard/SyncStatusWidget'
-import { RecentTransactionsFeed } from '@/features/dashboard/RecentTransactionsFeed'
-import { UpcomingDebitsWidget } from '@/features/dashboard/UpcomingDebitsWidget'
+import { ActivityWidget } from '@/features/dashboard/ActivityWidget'
+import { DashboardWidgetGrid } from '@/features/dashboard/DashboardWidgetGrid'
 
 function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
 
 function DashboardSection() {
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['dashboard', 'summary'],
-    queryFn: getDashboardSummary,
-  })
+  const { data: result, isLoading, error } = useGetDashboardSummary()
+  const data = result?.status === 200 ? result.data : undefined
 
   if (isLoading) {
     return (
       <div className="space-y-6">
-        <div className="grid gap-6 md:grid-cols-3">
+        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+          <Skeleton className="h-36 rounded-xl" />
           <Skeleton className="h-36 rounded-xl" />
           <Skeleton className="h-36 rounded-xl" />
           <Skeleton className="h-36 rounded-xl" />
@@ -45,15 +43,17 @@ function DashboardSection() {
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-6 md:grid-cols-3">
-        <BalanceSummaryCard accountsTotal={data.accounts_total} />
+      {/* R-c (plan §8 Phase D / Phase G task 4): 4th stat card wires activity_24h; the balance
+          card now shows the real total_balance figure instead of the accounts_total COUNT it
+          used to mislabel as a dollar amount. */}
+      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+        <BalanceSummaryCard totalBalance={data.total_balance} accountsTotal={data.accounts_total} />
         <AlarmStatusWidget activeAlarmsCount={data.active_alarms_count} />
-        <SyncStatusWidget lastSyncAt={data.last_sync_at} />
+        <SyncStatusWidget lastSyncAt={data.last_sync_at ?? null} />
+        <ActivityWidget activity24h={data.activity_24h} />
       </div>
 
-      <RecentTransactionsFeed events={data.recent_events} />
-
-      <UpcomingDebitsWidget debits={data.upcoming_debits} />
+      <DashboardWidgetGrid dashboardSummary={data} />
     </div>
   )
 }
@@ -92,8 +92,15 @@ function IndexPage() {
 export const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
-  beforeLoad: ({ context, location }: { context: { auth: AuthContextValue }; location: { href: string } }) => {
-    if (!context.auth.isAuthenticated) throw redirect({ to: '/login', search: { redirect: location.href } })
+  beforeLoad: ({
+    context,
+    location,
+  }: {
+    context: { auth: AuthContextValue }
+    location: { href: string }
+  }) => {
+    if (!context.auth.isAuthenticated)
+      throw redirect({ to: '/login', search: { redirect: location.href } })
     if (context.auth.mustChangePassword) throw redirect({ to: '/change-password' })
   },
   component: IndexPage,

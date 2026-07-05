@@ -1,10 +1,11 @@
-import { createRoute, redirect, useParams } from '@tanstack/react-router'
+import { createRoute, redirect, useNavigate, useParams } from '@tanstack/react-router'
+import { toast } from 'sonner'
 import { AppShell } from '@/components/layout/AppShell'
 import type { AuthContextValue } from '@/features/auth/AuthProvider'
 import { AlarmStateBadge } from '@/features/alarms/AlarmStateBadge'
 import { AlarmHistory } from '@/features/alarms/AlarmHistory'
-import { useAlarm, useMuteAlarm, useUnmuteAlarm } from '@/features/alarms/useAlarms'
-import { BellOff, BellRing } from 'lucide-react'
+import { useAlarm, useMuteAlarm, useUnmuteAlarm, useDeleteAlarm } from '@/features/alarms/useAlarms'
+import { BellOff, BellRing, Pencil, Trash2 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -13,17 +14,26 @@ import { rootRoute } from '../__root'
 export const alarmDetailRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/alarms/$alarmId',
-  beforeLoad: ({ context, location }: { context: { auth: AuthContextValue }; location: { href: string } }) => {
-    if (!context.auth.isAuthenticated) throw redirect({ to: '/login', search: { redirect: location.href } })
+  beforeLoad: ({
+    context,
+    location,
+  }: {
+    context: { auth: AuthContextValue }
+    location: { href: string }
+  }) => {
+    if (!context.auth.isAuthenticated)
+      throw redirect({ to: '/login', search: { redirect: location.href } })
   },
   component: AlarmDetailPage,
 })
 
 function AlarmDetailPage() {
   const { alarmId } = useParams({ from: '/alarms/$alarmId' })
+  const navigate = useNavigate()
   const { data: alarm, isLoading } = useAlarm(alarmId)
   const { mutate: muteAlarm, isPending: isMuting } = useMuteAlarm()
   const { mutate: unmuteAlarm, isPending: isUnmuting } = useUnmuteAlarm()
+  const { mutate: deleteAlarm, isPending: isDeleting } = useDeleteAlarm()
 
   if (isLoading) {
     return (
@@ -57,6 +67,17 @@ function AlarmDetailPage() {
     unmuteAlarm(alarm.id)
   }
 
+  const handleDelete = () => {
+    if (!window.confirm(`Delete alarm "${alarm.name}"? This cannot be undone.`)) return
+    deleteAlarm(alarm.id, {
+      onSuccess: () => {
+        toast.success('Alarm deleted')
+        navigate({ to: '/alarms' })
+      },
+      onError: () => toast.error('Failed to delete alarm'),
+    })
+  }
+
   return (
     <AppShell>
       <div className="space-y-6 p-6 max-w-5xl mx-auto">
@@ -71,7 +92,7 @@ function AlarmDetailPage() {
                 ID: <span className="font-mono">{alarm.id}</span>
               </p>
             </div>
-            <div>
+            <div className="flex items-center gap-2">
               {alarm.state === 'muted' ? (
                 <Button variant="outline" onClick={handleUnmute} disabled={isUnmuting}>
                   <BellRing className="h-4 w-4" />
@@ -83,6 +104,22 @@ function AlarmDetailPage() {
                   {isMuting ? 'Muting...' : 'Mute for 7 days'}
                 </Button>
               )}
+              <Button
+                variant="outline"
+                onClick={() => navigate({ to: '/alarms/$alarmId/edit', params: { alarmId } })}
+              >
+                <Pencil className="h-4 w-4" />
+                Edit
+              </Button>
+              <Button
+                variant="outline"
+                onClick={handleDelete}
+                disabled={isDeleting}
+                className="text-muted-foreground hover:text-destructive"
+              >
+                <Trash2 className="h-4 w-4" />
+                {isDeleting ? 'Deleting...' : 'Delete'}
+              </Button>
             </div>
           </CardContent>
         </Card>

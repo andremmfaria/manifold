@@ -11,8 +11,15 @@ import { rootRoute } from '../__root'
 export const alarmsIndexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/alarms',
-  beforeLoad: ({ context, location }: { context: { auth: AuthContextValue }; location: { href: string } }) => {
-    if (!context.auth.isAuthenticated) throw redirect({ to: '/login', search: { redirect: location.href } })
+  beforeLoad: ({
+    context,
+    location,
+  }: {
+    context: { auth: AuthContextValue }
+    location: { href: string }
+  }) => {
+    if (!context.auth.isAuthenticated)
+      throw redirect({ to: '/login', search: { redirect: location.href } })
   },
   component: AlarmsPage,
 })
@@ -58,7 +65,7 @@ function AlarmsPage() {
           </div>
         ) : (
           <div className="grid gap-4">
-            {data?.items.map((alarm) => (
+            {data?.map((alarm) => (
               <Link
                 key={alarm.id}
                 to="/alarms/$alarmId"
@@ -74,7 +81,7 @@ function AlarmsPage() {
                 </div>
               </Link>
             ))}
-            {data?.items.length === 0 && (
+            {data?.length === 0 && (
               <div className="text-center p-12 border border-border rounded-xl border-dashed bg-muted/30">
                 <p className="text-muted-foreground">No alarms configured yet.</p>
               </div>

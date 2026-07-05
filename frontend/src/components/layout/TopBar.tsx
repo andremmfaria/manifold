@@ -1,41 +1,51 @@
+import type { ComponentType } from 'react'
 import { Moon, Sun, Monitor } from 'lucide-react'
 import { useAuth } from '@/features/auth/useAuth'
-import { useTheme } from '@/features/theme/ThemeProvider'
+import { useTheme, type ThemeMode } from '@/features/theme/ThemeProvider'
+import { cn } from '@/lib/utils'
 
+const THEME_OPTIONS: {
+  value: ThemeMode
+  label: string
+  icon: ComponentType<{ className?: string }>
+}[] = [
+  { value: 'light', label: 'Light', icon: Sun },
+  { value: 'system', label: 'System', icon: Monitor },
+  { value: 'dark', label: 'Dark', icon: Moon },
+]
+
+// 3-segment Light/System/Dark control (comp), replacing the old single-button cycle.
 function ThemeToggle() {
   const { theme, setTheme } = useTheme()
 
-  const cycle = () => {
-    if (theme === 'light') setTheme('dark')
-    else if (theme === 'dark') setTheme('system')
-    else setTheme('light')
-  }
-
-  const icon =
-    theme === 'dark' ? (
-      <Moon className="h-4 w-4" />
-    ) : theme === 'light' ? (
-      <Sun className="h-4 w-4" />
-    ) : (
-      <Monitor className="h-4 w-4" />
-    )
-
-  const label =
-    theme === 'dark'
-      ? 'Switch to system theme'
-      : theme === 'light'
-        ? 'Switch to dark theme'
-        : 'Switch to light theme'
-
   return (
-    <button
-      aria-label={label}
-      className="rounded-md p-2 text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors"
-      onClick={cycle}
-      type="button"
+    <div
+      role="group"
+      aria-label="Theme"
+      className="flex items-center gap-0.5 rounded-lg bg-secondary p-0.5"
     >
-      {icon}
-    </button>
+      {THEME_OPTIONS.map(({ value, label, icon: Icon }) => {
+        const active = theme === value
+        return (
+          <button
+            key={value}
+            type="button"
+            aria-label={label}
+            aria-pressed={active}
+            title={label}
+            onClick={() => setTheme(value)}
+            className={cn(
+              'flex h-7 w-7 items-center justify-center rounded-md transition-colors',
+              active
+                ? 'bg-background text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground',
+            )}
+          >
+            <Icon className="h-3.5 w-3.5" />
+          </button>
+        )
+      })}
+    </div>
   )
 }
 

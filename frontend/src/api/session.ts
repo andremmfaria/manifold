@@ -1,3 +1,8 @@
+/**
+ * @deprecated Phase G task 2: superseded by `src/generated/session-settings/session-settings.ts`
+ * (settings) and `src/generated/auth/auth.ts` (heartbeat/extend). Kept for rollback safety per
+ * the plan, not for new use.
+ */
 import { client } from './client'
 
 export interface SessionSettings {

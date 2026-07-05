@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
-import type { Connection } from '@/api/connections'
+import type { Connection } from '@/generated/models'
 import { ConnectionStatusBadge } from './ConnectionStatusBadge'
 import {
   Card,
@@ -16,10 +16,16 @@ import { Button } from '@/components/ui/button'
 export function ConnectionCard({
   connection,
   onSync,
+  onReauthorize,
+  isReauthorizing = false,
   footer,
 }: {
   connection: Connection
   onSync?: () => void
+  // Phase G task 4 fix: surfaces re-authorization inline on the connections list, not just the
+  // detail page — gated on `auth_status !== 'connected'` (see useConnections.ts).
+  onReauthorize?: () => void
+  isReauthorizing?: boolean
   // When provided, replaces the default footer buttons (e.g. the detail page swaps in
   // the source-configuration section in place of the redundant "View details" link).
   footer?: ReactNode
@@ -70,6 +76,17 @@ export function ConnectionCard({
             {onSync ? (
               <Button variant="outline" size="sm" onClick={onSync} type="button">
                 Run sync
+              </Button>
+            ) : null}
+            {onReauthorize && connection.auth_status !== 'connected' ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onReauthorize}
+                disabled={isReauthorizing}
+                type="button"
+              >
+                {isReauthorizing ? 'Redirecting…' : 'Re-authorize'}
               </Button>
             ) : null}
           </>

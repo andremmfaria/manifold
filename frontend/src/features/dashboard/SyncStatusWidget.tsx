@@ -7,36 +7,31 @@ export function SyncStatusWidget({ lastSyncAt }: { lastSyncAt: string | null }) 
   // Stale if last sync was more than 24h ago
   const isStale = syncDate ? new Date().getTime() - syncDate.getTime() > 1000 * 60 * 60 * 24 : true
 
+  // Staleness is a neutral-emphasis signal, not an error — design-brief.md
+  // Do/Don't bans amber as a semantic hue, so this is grayscale-only.
+  // (A dedicated "Attention" treatment is scheduled separately once Phase D
+  // finalizes the connections resource shape; this is the hue fix only.)
   return (
-    <Card className={isStale && lastSyncAt ? 'ring-1 ring-yellow-400/40' : undefined}>
+    <Card className={isStale && lastSyncAt ? 'ring-1 ring-foreground/15' : undefined}>
       <CardHeader>
         <div className="flex items-center gap-2">
           <RefreshCcw
-            className={`h-4 w-4 ${isStale && lastSyncAt ? 'text-yellow-600 dark:text-yellow-400' : 'text-muted-foreground'}`}
+            className={`h-4 w-4 ${isStale && lastSyncAt ? 'text-foreground' : 'text-muted-foreground'}`}
           />
-          <CardTitle
-            className={isStale && lastSyncAt ? 'text-yellow-700 dark:text-yellow-300' : undefined}
-          >
-            Last Sync
-          </CardTitle>
+          <CardTitle>Last Sync</CardTitle>
           {isStale && lastSyncAt && (
-            <Badge
-              variant="outline"
-              className="ml-auto border-yellow-400/50 text-yellow-700 dark:text-yellow-300"
-            >
+            <Badge variant="secondary" className="ml-auto">
               Stale
             </Badge>
           )}
         </div>
       </CardHeader>
       <CardContent>
-        <span
-          className={`text-xl font-semibold tracking-tight ${isStale && lastSyncAt ? 'text-yellow-700 dark:text-yellow-300' : 'text-foreground'}`}
-        >
+        <span className="text-xl font-semibold tracking-tight text-foreground">
           {syncDate ? syncDate.toLocaleString() : 'Never'}
         </span>
         {isStale && lastSyncAt && (
-          <p className="mt-1 text-sm text-yellow-600 dark:text-yellow-400">Data may be stale</p>
+          <p className="mt-1 text-sm text-muted-foreground">Data may be stale</p>
         )}
       </CardContent>
     </Card>

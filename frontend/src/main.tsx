@@ -27,10 +27,27 @@ import { settingsSecurityRoute } from '@/routes/settings/security'
 import { settingsUserDetailRoute } from '@/routes/settings/users/$userId'
 import { settingsAccessRoute } from '@/routes/settings/access'
 import { settingsSessionsRoute } from '@/routes/settings/sessions'
+import {
+  settingsAccessRedirectRoute,
+  settingsSessionsRedirectRoute,
+  settingsUsersRedirectRoute,
+  settingsEmailRedirectRoute,
+  settingsSecurityRedirectRoute,
+} from '@/routes/settings/redirects'
+import { settingsPersonalIndexRoute } from '@/routes/settings/personal/index'
+import { settingsPersonalProfileRoute } from '@/routes/settings/personal/profile'
+import { settingsPersonalPreferencesRoute } from '@/routes/settings/personal/preferences'
+import { settingsPersonalNotificationsRoute } from '@/routes/settings/personal/notifications'
+import { settingsAdminIndexRoute } from '@/routes/settings/admin/index'
+import { settingsAdminProvidersRoute } from '@/routes/settings/admin/providers'
+import { settingsAdminJobsRoute } from '@/routes/settings/admin/jobs'
+import { settingsAdminAuditLogRoute } from '@/routes/settings/admin/audit-log'
+import { settingsAdminInstanceRoute } from '@/routes/settings/admin/instance'
 import { dashboardRoute } from '@/routes/dashboard/index'
 import { alarmsIndexRoute } from '@/routes/alarms/index'
 import { alarmsNewRoute } from '@/routes/alarms/new'
 import { alarmDetailRoute } from '@/routes/alarms/$alarmId'
+import { alarmEditRoute } from '@/routes/alarms/edit'
 import { notifiersIndexRoute } from '@/routes/notifiers/index'
 import { notifiersNewRoute } from '@/routes/notifiers/new'
 
@@ -42,6 +59,7 @@ const routeTree = rootRoute.addChildren([
   alarmsIndexRoute,
   alarmsNewRoute,
   alarmDetailRoute,
+  alarmEditRoute,
   notifiersIndexRoute,
   notifiersNewRoute,
   connectionsRoute,
@@ -61,6 +79,20 @@ const routeTree = rootRoute.addChildren([
   settingsUserDetailRoute,
   settingsAccessRoute,
   settingsSessionsRoute,
+  settingsAccessRedirectRoute,
+  settingsSessionsRedirectRoute,
+  settingsUsersRedirectRoute,
+  settingsEmailRedirectRoute,
+  settingsSecurityRedirectRoute,
+  settingsPersonalIndexRoute,
+  settingsPersonalProfileRoute,
+  settingsPersonalPreferencesRoute,
+  settingsPersonalNotificationsRoute,
+  settingsAdminIndexRoute,
+  settingsAdminProvidersRoute,
+  settingsAdminJobsRoute,
+  settingsAdminAuditLogRoute,
+  settingsAdminInstanceRoute,
 ])
 
 const router = createRouter({

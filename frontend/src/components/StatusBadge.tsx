@@ -5,23 +5,42 @@ interface StatusBadgeProps {
   className?: string
 }
 
+// Semantic 3-tier status dictionary (design-brief.md §3/§7/§10):
+// teal low-opacity = positive/ok, destructive low-opacity = error/firing,
+// muted = neutral. RESOLVED gets a lighter neutral; MUTED gets a
+// strikethrough/italic treatment on top of the neutral tier. No hue other
+// than teal/destructive is used anywhere in this dictionary.
 const STATUS_COLORS: Record<string, string> = {
-  active: 'bg-green-100 text-green-800',
-  ok: 'bg-green-100 text-green-800',
-  inactive: 'bg-gray-100 text-gray-600',
-  pending: 'bg-yellow-100 text-yellow-800',
-  firing: 'bg-red-100 text-red-800',
-  failed: 'bg-red-100 text-red-800',
-  resolved: 'bg-blue-100 text-blue-800',
-  muted: 'bg-gray-100 text-gray-600',
-  syncing: 'bg-blue-100 text-blue-800',
-  success: 'bg-green-100 text-green-800',
-  delivered: 'bg-green-100 text-green-800',
-  expired: 'bg-orange-100 text-orange-800',
+  // positive / ok — teal low-opacity
+  active: 'bg-primary/10 text-primary',
+  ok: 'bg-primary/10 text-primary',
+  connected: 'bg-primary/10 text-primary',
+  synced: 'bg-primary/10 text-primary',
+  success: 'bg-primary/10 text-primary',
+  delivered: 'bg-primary/10 text-primary',
+
+  // neutral (in-progress / awaiting) — muted
+  pending: 'bg-muted text-muted-foreground',
+  syncing: 'bg-muted text-muted-foreground',
+
+  // error / firing — destructive low-opacity
+  firing: 'bg-destructive/10 text-destructive',
+  failed: 'bg-destructive/10 text-destructive',
+  error: 'bg-destructive/10 text-destructive',
+  disconnected: 'bg-destructive/10 text-destructive',
+  reauth_required: 'bg-destructive/10 text-destructive',
+  expired: 'bg-destructive/10 text-destructive',
+
+  // resolved / inactive — lighter neutral
+  resolved: 'bg-muted/50 text-muted-foreground',
+  inactive: 'bg-muted/50 text-muted-foreground',
+
+  // muted state — neutral + strikethrough/italic
+  muted: 'bg-muted text-muted-foreground line-through italic',
 }
 
 export function StatusBadge({ status, className }: StatusBadgeProps) {
-  const color = STATUS_COLORS[status.toLowerCase()] || 'bg-gray-100 text-gray-600'
+  const color = STATUS_COLORS[status.toLowerCase()] || 'bg-muted text-muted-foreground'
 
   return (
     <span

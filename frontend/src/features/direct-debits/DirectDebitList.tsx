@@ -2,8 +2,9 @@ import type { ColumnDef } from '@tanstack/react-table'
 import { Badge } from '@/components/ui/badge'
 import { CardTitle } from '@/components/ui/card'
 import { DataTable } from '@/components/ui/data-table'
+import type { DirectDebit } from '@/generated/models'
 
-const columns: ColumnDef<any, any>[] = [
+const columns: ColumnDef<DirectDebit, unknown>[] = [
   {
     id: 'name',
     accessorKey: 'name',
@@ -47,7 +48,7 @@ const columns: ColumnDef<any, any>[] = [
   },
 ]
 
-export function DirectDebitList({ items }: { items: any[] }) {
+export function DirectDebitList({ items }: { items: DirectDebit[] }) {
   return (
     <DataTable
       columns={columns}

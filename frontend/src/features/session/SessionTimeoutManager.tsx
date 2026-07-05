@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '@/features/auth/AuthProvider'
-import { heartbeat, extend } from '@/api/session'
+import { heartbeat, extendSession } from '@/generated/auth/auth'
 import {
   Dialog,
   DialogContent,
@@ -78,7 +78,11 @@ export function SessionTimeoutManager() {
       lastHeartbeatRef.current = now
       heartbeat()
         .then((res) => {
-          setIdleExpiry(res.idle_expires_in_seconds, res.idle_ttl_seconds)
+          if (res.status === 200) {
+            setIdleExpiry(res.data.idle_expires_in_seconds, res.data.idle_ttl_seconds)
+          }
+          // A non-200 (401/403) is non-fatal here — the countdown interval / route guards are
+          // the safety net that will act on the underlying auth-state change.
         })
         .catch(() => {
           // Heartbeat failure is non-fatal — the countdown interval is the safety net.
@@ -101,10 +105,13 @@ export function SessionTimeoutManager() {
   function handleExtend() {
     if (extendingRef.current) return
     extendingRef.current = true
-    extend()
+    extendSession()
       .then((res) => {
-        setIdleExpiry(res.idle_expires_in_seconds, res.idle_ttl_seconds)
-        setModalOpen(false)
+        if (res.status === 200) {
+          setIdleExpiry(res.data.idle_expires_in_seconds, res.data.idle_ttl_seconds)
+          setModalOpen(false)
+        }
+        // A non-200 (401/403) leaves the modal open so the user can retry or log out.
       })
       .catch(() => {
         // Extend failed — leave modal open so the user can retry or logout.
@@ -140,7 +147,7 @@ export function SessionTimeoutManager() {
           <Button variant="outline" onClick={handleLogout}>
             Log out
           </Button>
-          <Button onClick={handleExtend}>Stay signed in (extend 10 min)</Button>
+          <Button onClick={handleExtend}>Continue session</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

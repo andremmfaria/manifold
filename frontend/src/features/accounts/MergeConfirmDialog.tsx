@@ -1,4 +1,4 @@
-import type { Account } from '@/api/accounts'
+import type { Account } from '@/generated/models'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,

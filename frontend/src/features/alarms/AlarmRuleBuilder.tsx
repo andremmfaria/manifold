@@ -1,5 +1,11 @@
 import { QueryBuilder, RuleGroupType, type ValueEditorType } from 'react-querybuilder'
 import 'react-querybuilder/dist/query-builder.css'
+import {
+  CONSENT_EXPIRING_FIELD,
+  CONSENT_EXPIRING_OPERATOR,
+  SYNC_FAILED_FIELD,
+  SYNC_FAILED_OPERATOR,
+} from './conditionMapping'
 
 interface AlarmRuleBuilderProps {
   value: RuleGroupType | any
@@ -7,7 +13,11 @@ interface AlarmRuleBuilderProps {
 }
 
 export function AlarmRuleBuilder({ value, onChange }: AlarmRuleBuilderProps) {
-  // Define fields that can be used in rules
+  // Define fields that can be used in rules. `balance`/`transaction_amount`/`transaction_type`/
+  // `currency` map to engine dotted paths in conditionMapping.ts. The two connection-health
+  // fields below (C-5, plan §8 Phase 4) have exactly one fixed operator each — the operator
+  // itself picks the engine op (SYNC_FAILED / CONSENT_EXPIRING_WITHIN_DAYS), it isn't a normal
+  // comparison, so no other operator choice is offered.
   const fields = [
     { name: 'balance', label: 'Balance', inputType: 'number' },
     { name: 'transaction_amount', label: 'Transaction Amount', inputType: 'number' },
@@ -21,6 +31,17 @@ export function AlarmRuleBuilder({ value, onChange }: AlarmRuleBuilderProps) {
       ],
     },
     { name: 'currency', label: 'Currency' },
+    {
+      name: SYNC_FAILED_FIELD,
+      label: 'Connection sync',
+      operators: [{ name: SYNC_FAILED_OPERATOR, label: 'has failed' }],
+    },
+    {
+      name: CONSENT_EXPIRING_FIELD,
+      label: 'Consent expiry',
+      inputType: 'number',
+      operators: [{ name: CONSENT_EXPIRING_OPERATOR, label: 'expires within (days)' }],
+    },
   ]
 
   // Wrap in a tokenized container — don't fight querybuilder's internal DOM

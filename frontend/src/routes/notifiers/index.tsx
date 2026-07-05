@@ -1,9 +1,15 @@
 import { createRoute, redirect, Link } from '@tanstack/react-router'
 import { Plus } from 'lucide-react'
+import { toast } from 'sonner'
 import { AppShell } from '@/components/layout/AppShell'
 import type { AuthContextValue } from '@/features/auth/AuthProvider'
 import { NotifierCard } from '@/features/notifiers/NotifierCard'
-import { useNotifiers, useTestNotifier } from '@/features/notifiers/useNotifiers'
+import {
+  useNotifiers,
+  useTestNotifier,
+  useUpdateNotifier,
+  useDeleteNotifier,
+} from '@/features/notifiers/useNotifiers'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { rootRoute } from '../__root'
@@ -11,8 +17,15 @@ import { rootRoute } from '../__root'
 export const notifiersIndexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/notifiers',
-  beforeLoad: ({ context, location }: { context: { auth: AuthContextValue }; location: { href: string } }) => {
-    if (!context.auth.isAuthenticated) throw redirect({ to: '/login', search: { redirect: location.href } })
+  beforeLoad: ({
+    context,
+    location,
+  }: {
+    context: { auth: AuthContextValue }
+    location: { href: string }
+  }) => {
+    if (!context.auth.isAuthenticated)
+      throw redirect({ to: '/login', search: { redirect: location.href } })
   },
   component: NotifiersPage,
 })
@@ -20,11 +33,37 @@ export const notifiersIndexRoute = createRoute({
 function NotifiersPage() {
   const { data, isLoading } = useNotifiers()
   const { mutate: testNotifier, isPending: isTesting } = useTestNotifier()
+  const { mutate: updateNotifier, isPending: isToggling } = useUpdateNotifier()
+  const { mutate: deleteNotifier, isPending: isDeleting } = useDeleteNotifier()
 
   const handleTest = (id: string) => {
     testNotifier(id, {
-      onSuccess: () => alert('Test notification delivered successfully!'),
-      onError: (err: any) => alert(`Failed to deliver test: ${err.message}`),
+      onSuccess: (result) => {
+        if (result.ok) {
+          toast.success('Test notification delivered successfully')
+        } else {
+          toast.warning('Test notification was not delivered')
+        }
+      },
+      onError: (err: Error) => toast.error(`Failed to send test: ${err.message}`),
+    })
+  }
+
+  const handleToggle = (id: string, nextEnabled: boolean) => {
+    updateNotifier(
+      { id, data: { is_enabled: nextEnabled } },
+      {
+        onSuccess: () => toast.success(nextEnabled ? 'Notifier enabled' : 'Notifier disabled'),
+        onError: (err: Error) => toast.error(err.message),
+      },
+    )
+  }
+
+  const handleDelete = (id: string, name: string) => {
+    if (!window.confirm(`Delete notifier "${name}"? This cannot be undone.`)) return
+    deleteNotifier(id, {
+      onSuccess: () => toast.success('Notifier deleted'),
+      onError: (err: Error) => toast.error(err.message),
     })
   }
 
@@ -59,6 +98,10 @@ function NotifiersPage() {
                 notifier={notifier}
                 onTest={() => handleTest(notifier.id)}
                 isTesting={isTesting}
+                onToggleEnabled={() => handleToggle(notifier.id, !notifier.is_enabled)}
+                isToggling={isToggling}
+                onDelete={() => handleDelete(notifier.id, notifier.name)}
+                isDeleting={isDeleting}
               />
             ))}
             {data?.items.length === 0 && (

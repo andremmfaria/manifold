@@ -1,6 +1,7 @@
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
+import type { Card as CardModel } from '@/generated/models'
 
-export function CardList({ items }: { items: any[] }) {
+export function CardList({ items }: { items: CardModel[] }) {
   return (
     <div className="grid gap-4 md:grid-cols-2">
       {items.map((item) => (

@@ -1,5 +1,7 @@
 /**
- * Tests for /settings/security route guard and page logic.
+ * Tests for the /settings/admin/security-policy route guard and page logic (formerly
+ * /settings/security — moved into the Admin > Security policy tab, plan §8 Phase 4 item 4;
+ * the old path now redirects, see routes/settings/redirects.tsx).
  *
  * Following the same pattern as email.test.tsx: guards and validation are
  * extracted as pure functions and tested without a render / DOM harness.
@@ -14,7 +16,7 @@ interface FakeAuth {
   role?: string
 }
 
-function runGuard(auth: FakeAuth, href = '/settings/security') {
+function runGuard(auth: FakeAuth, href = '/settings/admin/security-policy') {
   if (!auth.isAuthenticated) {
     return { redirect: '/login', search: { redirect: href } }
   }
@@ -22,16 +24,18 @@ function runGuard(auth: FakeAuth, href = '/settings/security') {
     return { redirect: '/change-password' }
   }
   if (auth.role !== 'superadmin') {
-    return { redirect: '/settings/access' }
+    return { redirect: '/settings/personal' }
   }
   return null
 }
 
-describe('/settings/security route guard', () => {
+describe('/settings/admin/security-policy route guard', () => {
   it('redirects unauthenticated user to /login with redirect search param', () => {
     const result = runGuard({ isAuthenticated: false })
     expect(result?.redirect).toBe('/login')
-    expect((result as { search: { redirect: string } }).search.redirect).toBe('/settings/security')
+    expect((result as { search: { redirect: string } }).search.redirect).toBe(
+      '/settings/admin/security-policy',
+    )
   })
 
   it('redirects authenticated user with mustChangePassword to /change-password', () => {
@@ -39,13 +43,17 @@ describe('/settings/security route guard', () => {
     expect(result?.redirect).toBe('/change-password')
   })
 
-  it('redirects non-superadmin (member role) to /settings/access', () => {
+  it('redirects non-superadmin (member role) to /settings/personal', () => {
     const result = runGuard({ isAuthenticated: true, mustChangePassword: false, role: 'member' })
-    expect(result?.redirect).toBe('/settings/access')
+    expect(result?.redirect).toBe('/settings/personal')
   })
 
   it('allows a superadmin through (returns null)', () => {
-    const result = runGuard({ isAuthenticated: true, mustChangePassword: false, role: 'superadmin' })
+    const result = runGuard({
+      isAuthenticated: true,
+      mustChangePassword: false,
+      role: 'superadmin',
+    })
     expect(result).toBeNull()
   })
 })

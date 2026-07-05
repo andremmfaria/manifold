@@ -1,4 +1,13 @@
+/**
+ * @deprecated Phase G task 2 (plan §8 Phase G): the axios client + hand-written `src/api/*.ts`
+ * modules built on it are superseded by the orval-generated fetch hooks under `src/generated/`
+ * (mutator: `src/lib/api-fetch.ts`). Kept, not deleted, per the plan's rollback-safety note —
+ * remove only after Phase H cutover is verified. Do not add new consumers.
+ */
 import axios from 'axios'
+import { clearSessionHint, hasSessionHint, setSessionHint } from '@/lib/session-hint'
+
+export { clearSessionHint, hasSessionHint, setSessionHint }
 
 const baseURL = import.meta.env.VITE_API_BASE_URL || ''
 
@@ -9,35 +18,6 @@ export const client = axios.create({
     'Content-Type': 'application/json',
   },
 })
-
-// The auth cookies are httpOnly (unreadable by JS), so we keep a tiny localStorage flag to
-// know whether a session *might* exist. It lets a never-logged-in visitor skip the /auth/me
-// and /auth/refresh probes entirely — no noisy 401s before the redirect to /login.
-const SESSION_HINT_KEY = 'manifold.session'
-
-export const hasSessionHint = (): boolean => {
-  try {
-    return localStorage.getItem(SESSION_HINT_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
-export const setSessionHint = (): void => {
-  try {
-    localStorage.setItem(SESSION_HINT_KEY, '1')
-  } catch {
-    /* storage unavailable — ignore */
-  }
-}
-
-export const clearSessionHint = (): void => {
-  try {
-    localStorage.removeItem(SESSION_HINT_KEY)
-  } catch {
-    /* storage unavailable — ignore */
-  }
-}
 
 // Requests that must never themselves trigger a token refresh (avoids recursion / pointless calls).
 const NO_REFRESH_PATHS = ['/api/v1/auth/refresh', '/api/v1/auth/login', '/api/v1/auth/logout']

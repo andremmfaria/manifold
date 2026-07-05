@@ -11,8 +11,15 @@ import { rootRoute } from '../__root'
 export const cardDetailRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/cards/$cardId',
-  beforeLoad: ({ context, location }: { context: { auth: AuthContextValue }; location: { href: string } }) => {
-    if (!context.auth.isAuthenticated) throw redirect({ to: '/login', search: { redirect: location.href } })
+  beforeLoad: ({
+    context,
+    location,
+  }: {
+    context: { auth: AuthContextValue }
+    location: { href: string }
+  }) => {
+    if (!context.auth.isAuthenticated)
+      throw redirect({ to: '/login', search: { redirect: location.href } })
   },
   component: CardDetailPage,
 })
@@ -38,21 +45,21 @@ function CardDetailPage() {
           <h2 className="text-xl font-semibold tracking-tight text-foreground">Balances</h2>
           {balances.length > 0 ? (
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {balances.map((balance: any) => (
+              {balances.map((balance) => (
                 <Card key={balance.id}>
                   <CardContent className="pt-4">
                     <div className="flex justify-between items-center">
                       <span className="text-sm font-medium text-muted-foreground">
-                        {balance.balance_type}
+                        {/* `available` is the standing balance concept for cards (Balance model
+                            has no `balance_type`) -- fall back to `current` when absent. */}
+                        {balance.available != null ? 'Available' : 'Current'}
                       </span>
                       <Badge variant="secondary">
-                        {new Date(
-                          balance.reference_date || balance.created_at,
-                        ).toLocaleDateString()}
+                        {new Date(balance.as_of || balance.recorded_at).toLocaleDateString()}
                       </Badge>
                     </div>
                     <p className="mt-3 text-2xl font-bold text-foreground">
-                      {balance.amount} {balance.currency}
+                      {balance.available ?? balance.current ?? '—'} {balance.currency}
                     </p>
                   </CardContent>
                 </Card>

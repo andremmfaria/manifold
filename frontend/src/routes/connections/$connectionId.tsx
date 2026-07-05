@@ -2,6 +2,7 @@ import { createRoute, redirect, useNavigate, useParams } from '@tanstack/react-r
 import { useState, useRef } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import { AppShell } from '@/components/layout/AppShell'
 import type { AuthContextValue } from '@/features/auth/AuthProvider'
 import { ConnectionCard } from '@/features/connections/ConnectionCard'
@@ -9,6 +10,8 @@ import {
   useConnections,
   useRemoveConnection,
   useUpdateConnection,
+  useSyncConnection,
+  useReauthorizeConnection,
 } from '@/features/connections/useConnections'
 import { Button } from '@/components/ui/button'
 import {
@@ -30,7 +33,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { connectionsApi, type SyncRun } from '@/api/connections'
+import { listConnectionSyncRuns, getListConnectionSyncRunsQueryKey } from '@/generated/connections/connections'
+import type { SyncRun } from '@/generated/models'
 import { rootRoute } from '../__root'
 import {
   AuthCredentialFields,
@@ -80,10 +84,12 @@ function SyncRunFeedback({
   const attemptRef = useRef(0)
 
   const { data: runs = [], isLoading } = useQuery({
-    queryKey: ['sync-runs', connectionId],
+    queryKey: getListConnectionSyncRunsQueryKey(connectionId),
     queryFn: async () => {
       attemptRef.current += 1
-      return connectionsApi.syncRuns(connectionId)
+      const result = await listConnectionSyncRuns(connectionId)
+      if (result.status !== 200) throw new Error('failed to list sync runs')
+      return result.data.items
     },
     staleTime: 10_000,
     refetchOnWindowFocus: false,
@@ -161,6 +167,8 @@ function ConnectionDetailPage() {
   const queryClient = useQueryClient()
   const remove = useRemoveConnection()
   const update = useUpdateConnection()
+  const sync = useSyncConnection()
+  const reauthorize = useReauthorizeConnection()
 
   const [removeOpen, setRemoveOpen] = useState(false)
   const [removeError, setRemoveError] = useState<string | null>(null)
@@ -200,12 +208,12 @@ function ConnectionDetailPage() {
     setEditError(null)
 
     const payload: {
-      display_name?: string | null
+      display_name?: string
       config?: Record<string, unknown>
       credentials?: Record<string, string>
     } = {}
     if (editName !== (connection.display_name ?? '')) {
-      payload.display_name = editName || null
+      payload.display_name = editName || undefined
     }
 
     if (isFileProvider) {
@@ -245,17 +253,28 @@ function ConnectionDetailPage() {
     setSyncingNow(true)
     setSyncNowError(null)
     try {
-      await connectionsApi.sync(connection.id)
+      await sync.mutateAsync(connection.id)
       setSyncPollKey((k) => k + 1)
       await queryClient.invalidateQueries({
-        queryKey: ['sync-runs', connection.id],
+        queryKey: getListConnectionSyncRunsQueryKey(connection.id),
       })
-      await queryClient.invalidateQueries({ queryKey: ['connections'] })
     } catch {
       setSyncNowError('Sync request failed. Please try again.')
     } finally {
       setSyncingNow(false)
     }
+  }
+
+  // Re-authorize (Phase G task 4 fix): redirect to a fresh OAuth consent URL for a connection
+  // whose auth has gone stale.
+  const handleReauthorize = () => {
+    if (!connection) return
+    reauthorize.mutate(connection.id, {
+      onSuccess: (data) => {
+        window.location.href = data.auth_url
+      },
+      onError: () => toast.error('Failed to start re-authorization'),
+    })
   }
 
   const handleRemove = () => {
@@ -350,6 +369,18 @@ function ConnectionDetailPage() {
               >
                 {syncingNow ? 'Syncing…' : 'Sync now'}
               </Button>
+
+              {/* Re-authorize — only meaningful once auth has actually gone stale */}
+              {connection.auth_status !== 'connected' && (
+                <Button
+                  variant="outline"
+                  type="button"
+                  onClick={handleReauthorize}
+                  disabled={reauthorize.isPending}
+                >
+                  {reauthorize.isPending ? 'Redirecting…' : 'Re-authorize'}
+                </Button>
+              )}
 
               {/* Edit */}
               <Button variant="outline" type="button" onClick={openEdit}>

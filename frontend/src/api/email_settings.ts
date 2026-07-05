@@ -1,3 +1,9 @@
+/**
+ * @deprecated Phase G task 2: superseded by `src/generated/email-settings/email-settings.ts`.
+ * Kept for rollback safety per the plan, not for new use. Notably, `listSuppressions` hardcoded
+ * page 1 with no way to reach subsequent pages — the exact bug fixed at re-point
+ * (`routes/settings/email.tsx`'s pagination controls).
+ */
 import { client } from './client'
 import type {
   EmailSettings,

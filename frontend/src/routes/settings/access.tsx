@@ -2,11 +2,18 @@ import { useState, useMemo } from 'react'
 import { createRoute, redirect } from '@tanstack/react-router'
 import { rootRoute } from '../__root'
 import { AppShell } from '@/components/layout/AppShell'
+import { SettingsTabs } from '@/components/layout/SettingsTabs'
+import { NotYetAvailableBanner } from '@/components/NotYetAvailable'
 import type { AuthContextValue } from '@/features/auth/AuthProvider'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { isAxiosError } from 'axios'
-import { client } from '@/api/client'
+import { useAuth } from '@/features/auth/useAuth'
+import {
+  useAccessGrants,
+  useCreateAccessGrant,
+  useDeleteAccessGrant,
+  useLookupUserByUsername,
+} from '@/features/users/useUsers'
 import type { ColumnDef } from '@tanstack/react-table'
+import type { AccessGrantResponse } from '@/generated/models'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -24,67 +31,56 @@ import {
 } from '@/components/ui/dialog'
 import { DataTable } from '@/components/ui/data-table'
 
+// Moved from the old standalone `/settings/access` route into the Personal > Sharing tab
+// (plan §8 Phase 4 item 4 / item 9). This is the EXISTING whole-account viewer/editor grant
+// feature — kept fully functional, unchanged. It is distinct from the comp's 11-resource-group
+// R/RW grant modal, which the plan (Conflict 6, hard constraint) explicitly forbids building
+// here; that richer model is cross-referenced below and lands post-cutover at Phase I.5.
 export const settingsAccessRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/settings/access',
-  beforeLoad: ({ context, location }: { context: { auth: AuthContextValue }; location: { href: string } }) => {
-    if (!context.auth.isAuthenticated) throw redirect({ to: '/login', search: { redirect: location.href } })
+  path: '/settings/personal/sharing',
+  beforeLoad: ({
+    context,
+    location,
+  }: {
+    context: { auth: AuthContextValue }
+    location: { href: string }
+  }) => {
+    if (!context.auth.isAuthenticated)
+      throw redirect({ to: '/login', search: { redirect: location.href } })
     if (context.auth.mustChangePassword) throw redirect({ to: '/change-password' })
   },
   component: AccessPage,
 })
 
-// Mirrors AccessGrantResponse on the backend.
-interface AccessGrant {
-  id: string
-  grantee_user_id: string
-  grantee_username: string
-  role: string
-  granted_at: string
-}
-
 const ROLE_OPTIONS = ['viewer', 'editor'] as const
 
-function GrantAccessDialog() {
-  const queryClient = useQueryClient()
+function GrantAccessDialog({ ownerUserId }: { ownerUserId: string }) {
   const [open, setOpen] = useState(false)
   const [username, setUsername] = useState('')
   const [role, setRole] = useState<string>('viewer')
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
-  const createGrant = useMutation({
-    // Resolve the username to a user id (the list-users endpoint is superadmin-only),
-    // then create the grant against that id.
-    mutationFn: async ({ username, role }: { username: string; role: string }) => {
-      const lookup = await client.get<{ id: string }>(
-        `/api/v1/users/by-username/${encodeURIComponent(username)}`,
-      )
-      return client
-        .post('/api/v1/users/me/access', { grantee_user_id: lookup.data.id, role })
-        .then((res) => res.data)
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['access-grants'] })
+  const lookupUser = useLookupUserByUsername()
+  const createGrant = useCreateAccessGrant(ownerUserId)
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!username.trim()) return
+    setErrorMessage(null)
+    try {
+      // Resolve the username to a user id via the real parity lookup op (superadmin-only
+      // list-users can't be relied on for a non-superadmin caller), then create the grant.
+      const lookup = await lookupUser.mutateAsync(username.trim())
+      await createGrant.mutateAsync({ grantee_user_id: lookup.id, role })
       setUsername('')
       setRole('viewer')
       setOpen(false)
-    },
-  })
-
-  const errorMessage = (() => {
-    const err = createGrant.error
-    if (!err) return null
-    if (isAxiosError(err)) {
-      const detail = err.response?.data?.error
-      if (detail === 'self_grant_forbidden') return 'You cannot grant access to yourself.'
-      if (err.response?.status === 404) return 'No active user found with that username.'
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Failed to grant access. Check the username and try again.',
+      )
     }
-    return 'Failed to grant access. Check the username and try again.'
-  })()
-
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!username.trim()) return
-    createGrant.mutate({ username: username.trim(), role })
   }
 
   return (
@@ -92,7 +88,11 @@ function GrantAccessDialog() {
       open={open}
       onOpenChange={(next) => {
         setOpen(next)
-        if (!next) createGrant.reset()
+        if (!next) {
+          createGrant.reset()
+          lookupUser.reset()
+          setErrorMessage(null)
+        }
       }}
     >
       <DialogTrigger asChild>
@@ -138,8 +138,11 @@ function GrantAccessDialog() {
             </div>
           )}
           <DialogFooter>
-            <Button type="submit" disabled={createGrant.isPending || !username.trim()}>
-              {createGrant.isPending ? 'Granting…' : 'Grant access'}
+            <Button
+              type="submit"
+              disabled={createGrant.isPending || lookupUser.isPending || !username.trim()}
+            >
+              {createGrant.isPending || lookupUser.isPending ? 'Granting…' : 'Grant access'}
             </Button>
           </DialogFooter>
         </form>
@@ -149,25 +152,12 @@ function GrantAccessDialog() {
 }
 
 function AccessPage() {
-  const queryClient = useQueryClient()
+  const { id: ownerUserId } = useAuth()
 
-  const {
-    data: grants,
-    isLoading,
-    error,
-  } = useQuery<AccessGrant[]>({
-    queryKey: ['access-grants'],
-    queryFn: () => client.get('/api/v1/users/me/access').then((res) => res.data),
-  })
+  const { data: grants, isLoading, error } = useAccessGrants(ownerUserId ?? '')
+  const revokeGrant = useDeleteAccessGrant(ownerUserId ?? '')
 
-  const revokeGrant = useMutation({
-    mutationFn: (grantId: string) => client.delete(`/api/v1/users/me/access/${grantId}`),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['access-grants'] })
-    },
-  })
-
-  const columns = useMemo<ColumnDef<AccessGrant, any>[]>(
+  const columns = useMemo<ColumnDef<AccessGrantResponse, any>[]>(
     () => [
       {
         id: 'grantee',
@@ -226,15 +216,24 @@ function AccessPage() {
   return (
     <AppShell>
       <div className="p-6 max-w-4xl mx-auto space-y-8">
+        <div>
+          <h2 className="text-2xl font-semibold tracking-tight text-foreground">Settings</h2>
+          <p className="mt-1 text-muted-foreground">Manage your personal account settings.</p>
+        </div>
+        <SettingsTabs section="personal" />
+
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 className="text-2xl font-semibold tracking-tight text-foreground">
-              Access Management
-            </h2>
+            <h2 className="text-2xl font-semibold tracking-tight text-foreground">Sharing</h2>
             <p className="mt-1 text-muted-foreground">Manage who has access to your data.</p>
           </div>
-          <GrantAccessDialog />
+          {ownerUserId && <GrantAccessDialog ownerUserId={ownerUserId} />}
         </div>
+
+        <NotYetAvailableBanner phaseRef="Phase I.5">
+          This grants whole-account access. Finer-grained, per-resource-group sharing (matching the
+          richer grant model) is coming.
+        </NotYetAvailableBanner>
 
         {error && (
           <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-4 text-sm text-destructive">

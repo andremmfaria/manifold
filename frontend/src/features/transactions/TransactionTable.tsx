@@ -1,7 +1,35 @@
+import { useState } from 'react'
 import type { ColumnDef } from '@tanstack/react-table'
 import { Link } from '@tanstack/react-router'
+import { ChevronDown, ChevronRight } from 'lucide-react'
 import { Card, CardTitle, CardContent } from '@/components/ui/card'
 import { DataTable } from '@/components/ui/data-table'
+import type { Transaction } from '@/generated/models'
+
+// Design-brief.md §8: two decimals always, currency symbol immediately
+// before the amount (no space), true minus U+2212 for negatives (not the
+// ASCII hyphen Intl would otherwise render).
+function formatAmount(value: number, currency: string | null): string {
+  const abs = Math.abs(value)
+  const sign = value < 0 ? '−' : ''
+  try {
+    const formatted = new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: currency ?? 'USD',
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(abs)
+    return `${sign}${formatted}`
+  } catch {
+    // Provider-supplied currency code isn't a valid ISO 4217 code Intl
+    // recognizes — fall back to a plain decimal + code suffix.
+    const plain = abs.toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })
+    return `${sign}${plain}${currency ? ` ${currency}` : ''}`
+  }
+}
 
 function AmountCell({ amount, currency }: { amount: string | null; currency: string | null }) {
   if (!amount) return <span className="text-muted-foreground">—</span>
@@ -9,19 +37,28 @@ function AmountCell({ amount, currency }: { amount: string | null; currency: str
   const isNegative = value < 0
   return (
     <span
-      className={
-        isNegative
-          ? 'text-destructive dark:text-red-400 font-medium tabular-nums'
-          : 'text-emerald-600 dark:text-emerald-400 font-medium tabular-nums'
-      }
+      className={`text-sm font-mono tabular-nums ${isNegative ? 'text-destructive' : 'text-primary'}`}
     >
-      {value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-      {currency ? <span className="ml-1 text-muted-foreground font-normal">{currency}</span> : null}
+      {formatAmount(value, currency)}
     </span>
   )
 }
 
-const columns: ColumnDef<any, any>[] = [
+function buildColumns(expandedId: string | null): ColumnDef<Transaction, unknown>[] {
+  return [
+  {
+    id: 'expand',
+    meta: { label: '' },
+    header: '',
+    cell: ({ row }) => {
+      const isExpanded = expandedId === row.original.id
+      return isExpanded ? (
+        <ChevronDown className="h-4 w-4 text-muted-foreground" />
+      ) : (
+        <ChevronRight className="h-4 w-4 text-muted-foreground" />
+      )
+    },
+  },
   {
     id: 'date',
     accessorKey: 'transaction_date',
@@ -77,13 +114,58 @@ const columns: ColumnDef<any, any>[] = [
     header: () => <div className="text-right">Amount</div>,
     cell: ({ row }) => (
       <div className="text-right">
-        <AmountCell amount={row.original.amount} currency={row.original.currency} />
+        <AmountCell amount={row.original.amount ?? null} currency={row.original.currency ?? null} />
       </div>
     ),
   },
-]
+  ]
+}
 
-export function TransactionTable({ items }: { items: any[] }) {
+/**
+ * Expandable row (Phase G task 4 fix — no dedicated inline sub-row support in the shared
+ * `DataTable` component, so "expand" surfaces a details panel below the table for whichever
+ * transaction was last clicked, rather than literally nesting a row underneath it).
+ *
+ * NOTE: the comp calls for a `raw_payload` field here, but that column exists on the
+ * backend-node `Transaction` entity (`entities/transactions.ts`) and is NOT exposed by the
+ * current TypeSpec contract (`api/dist/openapi.json` has no such field on `Transaction`).
+ * Exposing it needs a contract change (api/src/*.tsp) plus a backend-node handler change to
+ * serialize it — both out of Phase G's frontend-re-point scope. This panel shows every field
+ * the contract DOES expose instead of silently omitting the affordance.
+ */
+function TransactionDetails({ tx }: { tx: Transaction }) {
+  const fields: [string, string][] = [
+    ['Provider transaction ID', tx.provider_transaction_id ?? '—'],
+    ['Category', tx.transaction_category ?? '—'],
+    ['Merchant category', tx.merchant_category ?? '—'],
+    ['Settled date', tx.settled_date ?? '—'],
+    ['Running balance', tx.running_balance ?? '—'],
+    ['Recurring candidate', tx.is_recurring_candidate ? 'Yes' : 'No'],
+    ['Recurrence profile', tx.recurrence_profile_id ?? '—'],
+    ['Created', new Date(tx.created_at).toLocaleString()],
+  ]
+  return (
+    <div className="border-t border-border bg-muted/30 p-4">
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-1.5 text-sm sm:grid-cols-4">
+        {fields.map(([label, value]) => (
+          <div key={label}>
+            <dt className="text-xs text-muted-foreground">{label}</dt>
+            <dd className="text-foreground">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-3 text-xs text-muted-foreground">
+        Raw provider payload isn't exposed by the API contract yet.
+      </p>
+    </div>
+  )
+}
+
+export function TransactionTable({ items }: { items: Transaction[] }) {
+  const [expandedId, setExpandedId] = useState<string | null>(null)
+  const columns = buildColumns(expandedId)
+  const expanded = items.find((tx) => tx.id === expandedId) ?? null
+
   return (
     <Card>
       <CardContent className="p-4">
@@ -93,7 +175,9 @@ export function TransactionTable({ items }: { items: any[] }) {
           emptyMessage="No transactions found."
           storageKey="tx-table"
           toolbar={<CardTitle>Transactions</CardTitle>}
+          onRowClick={(row) => setExpandedId((current) => (current === row.id ? null : row.id))}
         />
+        {expanded && <TransactionDetails tx={expanded} />}
       </CardContent>
     </Card>
   )

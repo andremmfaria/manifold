@@ -1,12 +1,10 @@
 import { createRoute, redirect, useNavigate, useParams } from '@tanstack/react-router'
 import { useState } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { isAxiosError } from 'axios'
 import { AppShell } from '@/components/layout/AppShell'
 import type { AuthContextValue } from '@/features/auth/AuthProvider'
-import { usersApi } from '@/api/users'
-import type { UpdateUserRequest } from '@/api/users'
+import { useUser, useUpdateUser, useDeleteUser } from '@/features/users/useUsers'
+import { Role } from '@/generated/models'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -44,30 +42,24 @@ export const settingsUserDetailRoute = createRoute({
     if (!context.auth.isAuthenticated)
       throw redirect({ to: '/login', search: { redirect: location.href } })
     if (context.auth.mustChangePassword) throw redirect({ to: '/change-password' })
-    if (context.auth.role !== 'superadmin') throw redirect({ to: '/settings/access' })
+    if (context.auth.role !== 'superadmin') throw redirect({ to: '/settings/personal' })
   },
   component: UserDetailPage,
 })
 
-const ROLE_OPTIONS = ['user', 'admin', 'superadmin'] as const
+// Phase G task 4 fix: the real contract's `Role` enum is exactly `regular | superadmin` (see
+// generated/models/role.ts) — this used to be `user | admin | superadmin`.
+const ROLE_OPTIONS = [Role.regular, Role.superadmin] as const
 
 function UserDetailPage() {
   const { userId } = useParams({ from: '/settings/users/$userId' })
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
 
-  const {
-    data: user,
-    isLoading,
-    error,
-  } = useQuery({
-    queryKey: ['users', userId],
-    queryFn: () => usersApi.get(userId),
-  })
+  const { data: user, isLoading, error } = useUser(userId)
 
   // Edit form state — seeded from fetched user when it arrives.
   const [editOpen, setEditOpen] = useState(false)
-  const [editRole, setEditRole] = useState('')
+  const [editRole, setEditRole] = useState<Role>(Role.regular)
   const [editFirstName, setEditFirstName] = useState('')
   const [editLastName, setEditLastName] = useState('')
   const [editIsActive, setEditIsActive] = useState(true)
@@ -85,46 +77,44 @@ function UserDetailPage() {
     setEditOpen(true)
   }
 
-  const updateUser = useMutation({
-    mutationFn: (data: UpdateUserRequest) => usersApi.update(userId, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['users', userId] })
-      queryClient.invalidateQueries({ queryKey: ['users'] })
-      toast.success('User updated')
-      setEditOpen(false)
-    },
-    onError: (err) => {
-      const msg =
-        isAxiosError(err) && err.response?.data?.detail
-          ? String(err.response.data.detail)
-          : 'Failed to update user'
-      toast.error(msg)
-    },
-  })
+  const updateUserMutation = useUpdateUser()
+  const updateUser = {
+    ...updateUserMutation,
+    mutate: (data: Parameters<typeof updateUserMutation.mutate>[0]['data']) =>
+      updateUserMutation.mutate(
+        { userId, data },
+        {
+          onSuccess: () => {
+            toast.success('User updated')
+            setEditOpen(false)
+          },
+          onError: (err) => toast.error(err instanceof Error ? err.message : 'Failed to update user'),
+        },
+      ),
+  }
 
-  const deleteUser = useMutation({
-    mutationFn: () => usersApi.remove(userId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['users'] })
-      toast.success('User deleted')
-      void navigate({ to: '/settings/users' })
-    },
-    onError: (err) => {
-      const msg =
-        isAxiosError(err) && err.response?.data?.detail
-          ? String(err.response.data.detail)
-          : 'Failed to delete user'
-      toast.error(msg)
-      setDeleteOpen(false)
-    },
-  })
+  const deleteUserMutation = useDeleteUser()
+  const deleteUser = {
+    ...deleteUserMutation,
+    mutate: () =>
+      deleteUserMutation.mutate(userId, {
+        onSuccess: () => {
+          toast.success('User deleted')
+          void navigate({ to: '/settings/admin/users' })
+        },
+        onError: (err) => {
+          toast.error(err instanceof Error ? err.message : 'Failed to delete user')
+          setDeleteOpen(false)
+        },
+      }),
+  }
 
   function handleEditSubmit(e: React.FormEvent) {
     e.preventDefault()
     updateUser.mutate({
       role: editRole,
-      first_name: editFirstName || null,
-      last_name: editLastName || null,
+      first_name: editFirstName || undefined,
+      last_name: editLastName || undefined,
       is_active: editIsActive,
       must_change_password: editMustChangePassword,
     })
@@ -151,7 +141,7 @@ function UserDetailPage() {
           <Button
             variant="outline"
             className="mt-4"
-            onClick={() => void navigate({ to: '/settings/users' })}
+            onClick={() => void navigate({ to: '/settings/admin/users' })}
           >
             Back to Users
           </Button>
@@ -181,7 +171,7 @@ function UserDetailPage() {
               <p className="mt-1 text-sm text-muted-foreground font-mono">{user.id}</p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              <Button variant="outline" onClick={() => void navigate({ to: '/settings/users' })}>
+              <Button variant="outline" onClick={() => void navigate({ to: '/settings/admin/users' })}>
                 Back
               </Button>
               <Button variant="outline" onClick={openEdit}>
@@ -288,7 +278,7 @@ function UserDetailPage() {
               )}
               <div className="space-y-1.5">
                 <Label htmlFor="edit-role">Role</Label>
-                <Select value={editRole} onValueChange={setEditRole}>
+                <Select value={editRole} onValueChange={(v) => setEditRole(v as Role)}>
                   <SelectTrigger id="edit-role" className="w-full">
                     <SelectValue />
                   </SelectTrigger>

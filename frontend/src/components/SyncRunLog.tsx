@@ -38,26 +38,26 @@ export function SyncRunLog({ connectionId }: SyncRunLogProps) {
   }
 
   if (error) {
-    return <div className="text-red-500 text-sm">Failed to load sync runs</div>
+    return <div className="text-destructive text-sm">Failed to load sync runs</div>
   }
 
   const runs = data?.items || []
 
   if (runs.length === 0) {
-    return <div className="text-gray-500 text-sm">No sync runs yet</div>
+    return <div className="text-muted-foreground text-sm">No sync runs yet</div>
   }
 
   return (
     <div className="border border-border rounded-md divide-y overflow-hidden">
       {runs.map((run) => (
-        <div key={run.id} className="p-3 flex items-center justify-between bg-white text-sm">
+        <div key={run.id} className="p-3 flex items-center justify-between bg-card text-sm">
           <div className="flex items-center gap-3">
             <StatusBadge status={run.status} />
             <div className="flex flex-col">
-              <span className="text-gray-900 font-medium">
+              <span className="text-foreground font-medium">
                 {new Date(run.started_at).toLocaleString()}
               </span>
-              <span className="text-gray-500 text-xs">
+              <span className="text-muted-foreground text-xs">
                 {run.completed_at
                   ? `Completed ${new Date(run.completed_at).toLocaleTimeString()}`
                   : 'In progress'}
@@ -66,9 +66,9 @@ export function SyncRunLog({ connectionId }: SyncRunLogProps) {
           </div>
           <div className="flex items-center gap-4 text-right">
             <div className="flex flex-col">
-              <span className="text-gray-900 font-medium">{run.accounts_synced} accounts</span>
+              <span className="text-foreground font-medium">{run.accounts_synced} accounts</span>
               {run.error_code && (
-                <span className="text-red-500 text-xs font-mono">{run.error_code}</span>
+                <span className="text-destructive text-xs font-mono">{run.error_code}</span>
               )}
             </div>
           </div>

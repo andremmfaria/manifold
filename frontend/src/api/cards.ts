@@ -1,3 +1,7 @@
+/**
+ * @deprecated Phase G task 2: superseded by `src/generated/cards/cards.ts`. Kept for rollback
+ * safety per the plan, not for new use.
+ */
 import { client } from './client'
 
 export const cardsApi = {

@@ -41,9 +41,11 @@ export function UnmergeConfirmDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {/* Show the API caveat once the unmerge has completed (post-success notice). */}
+        {/* Show the API caveat once the unmerge has completed (post-success
+            notice, not an error — neutral styling per design-brief.md
+            Do/Don't, which bans amber as a semantic hue). */}
         {caveat && (
-          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-sm text-amber-700 dark:text-amber-400">
+          <div className="rounded-lg border border-border bg-muted px-3 py-2.5 text-sm text-foreground">
             {caveat}
           </div>
         )}
