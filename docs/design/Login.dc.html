@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/geist@5.2.6/index.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/geist-mono@5.2.6/index.css">
+<style>
+  * { box-sizing: border-box; }
+  button { font: inherit; cursor: pointer; border: none; background: none; color: inherit; }
+  input { font: inherit; }
+  :root {
+    --background: oklch(1 0 0); --card: oklch(1 0 0); --sidebar: oklch(0.985 0 0);
+    --foreground: oklch(0.145 0 0); --muted-foreground: oklch(0.556 0 0);
+    --primary: oklch(0.511 0.086 186.4); --primary-foreground: oklch(0.985 0 0); --ring: oklch(0.511 0.086 186.4);
+    --secondary: oklch(0.97 0 0); --muted: oklch(0.97 0 0);
+    --border: oklch(0.922 0 0); --input: oklch(0.922 0 0); --destructive: oklch(0.577 0.245 27.325);
+  }
+  [data-theme="dark"] {
+    --background: oklch(0.145 0 0); --card: oklch(0.205 0 0); --sidebar: oklch(0.205 0 0);
+    --foreground: oklch(0.985 0 0); --muted-foreground: oklch(0.708 0 0);
+    --primary: oklch(0.72 0.1 186.4); --primary-foreground: oklch(0.145 0 0); --ring: oklch(0.72 0.1 186.4);
+    --secondary: oklch(0.269 0 0); --muted: oklch(0.269 0 0);
+    --border: oklch(1 0 0 / 10%); --input: oklch(1 0 0 / 15%); --destructive: oklch(0.704 0.191 22.216);
+  }
+  @keyframes lgspin { to { transform: rotate(360deg); } }
+  @keyframes lgpop { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
+</style>
+</helmet>
+<div data-theme="{{ dataTheme }}" style="min-height:100vh; width:100%; display:flex; background:var(--background); color:var(--foreground); font-family:'Geist Variable', ui-sans-serif, system-ui, sans-serif; -webkit-font-smoothing:antialiased;">
+
+  <!-- BRAND PANEL -->
+  <sc-if value="{{ isSplit }}" hint-placeholder-val="{{ true }}">
+  <div style="flex:1; min-width:0; position:relative; display:flex; flex-direction:column; justify-content:space-between; padding:44px; background:linear-gradient(160deg, color-mix(in oklch, var(--primary) 18%, var(--background)) 0%, var(--background) 62%); border-right:1px solid var(--border); overflow:hidden;">
+    <div style="position:absolute; top:-120px; right:-120px; width:360px; height:360px; border-radius:999px; background:radial-gradient(circle, color-mix(in oklch, var(--primary) 22%, transparent) 0%, transparent 70%); pointer-events:none;"></div>
+    <div style="display:flex; align-items:center; gap:11px; position:relative;">
+      <div style="width:34px; height:34px; border-radius:9px; background:var(--primary); color:var(--primary-foreground); display:grid; place-items:center; font-weight:700; font-size:18px; letter-spacing:-0.02em;">M</div>
+      <div style="font-weight:600; font-size:16px; letter-spacing:-0.01em;">Manifold</div>
+    </div>
+    <div style="position:relative; max-width:420px;">
+      <h1 style="font-size:34px; line-height:1.15; font-weight:600; letter-spacing:-0.02em; margin:0;">Every account, in one calm view.</h1>
+      <p style="font-size:15px; line-height:1.6; color:var(--muted-foreground); margin:18px 0 0;">Self-hosted personal finance for the whole household. Balances, transactions, alarms and sharing — on your own server.</p>
+      <div style="display:flex; flex-direction:column; gap:12px; margin-top:28px;">
+        <div style="display:flex; align-items:center; gap:11px; font-size:14px;">
+          <span style="width:22px; height:22px; flex:0 0 auto; border-radius:6px; background:color-mix(in oklch, var(--primary) 16%, transparent); color:var(--primary); display:grid; place-items:center;">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>
+          </span>Open Banking sync across banks &amp; currencies</div>
+        <div style="display:flex; align-items:center; gap:11px; font-size:14px;">
+          <span style="width:22px; height:22px; flex:0 0 auto; border-radius:6px; background:color-mix(in oklch, var(--primary) 16%, transparent); color:var(--primary); display:grid; place-items:center;">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>
+          </span>Per-user read / read-write sharing you control</div>
+        <div style="display:flex; align-items:center; gap:11px; font-size:14px;">
+          <span style="width:22px; height:22px; flex:0 0 auto; border-radius:6px; background:color-mix(in oklch, var(--primary) 16%, transparent); color:var(--primary); display:grid; place-items:center;">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>
+          </span>Alarms &amp; notifiers for what matters</div>
+      </div>
+    </div>
+    <div style="position:relative; display:flex; align-items:center; gap:8px; font-size:12.5px; color:var(--muted-foreground);">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+      Your data. Your server. Encrypted at rest.
+    </div>
+  </div>
+  </sc-if>
+
+  <!-- FORM PANEL -->
+  <div style="{{ formPanelStyle }}">
+    <div style="width:100%; max-width:380px; animation:lgpop 0.3s ease;">
+
+      <sc-if value="{{ done }}" hint-placeholder-val="">
+      <div style="text-align:center; padding:20px 0;">
+        <div style="width:56px; height:56px; margin:0 auto; border-radius:999px; background:color-mix(in oklch, var(--primary) 15%, transparent); color:var(--primary); display:grid; place-items:center;">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>
+        </div>
+        <div style="font-size:19px; font-weight:600; letter-spacing:-0.01em; margin-top:18px;">Signed in</div>
+        <div style="font-size:14px; color:var(--muted-foreground); margin-top:6px;">Taking you to Rivera Household…</div>
+      </div>
+      </sc-if>
+
+      <sc-if value="{{ notDone }}" hint-placeholder-val="{{ true }}">
+      <div>
+        <div style="display:flex; align-items:center; gap:10px; margin-bottom:26px;">
+          <div style="width:30px; height:30px; border-radius:8px; background:var(--primary); color:var(--primary-foreground); display:grid; place-items:center; font-weight:700; font-size:16px; letter-spacing:-0.02em;">M</div>
+          <div style="font-weight:600; font-size:15px; letter-spacing:-0.01em;">{{ smallBrand }}</div>
+        </div>
+
+        <h2 style="font-size:24px; font-weight:600; letter-spacing:-0.02em; margin:0;">Welcome back</h2>
+        <p style="font-size:14px; color:var(--muted-foreground); margin:7px 0 0;">Sign in to <span style="color:var(--foreground); font-weight:500;">Rivera Household</span></p>
+
+        <sc-if value="{{ hasError }}" hint-placeholder-val="">
+          <div style="display:flex; align-items:center; gap:9px; margin-top:20px; padding:11px 13px; border-radius:10px; background:color-mix(in oklch, var(--destructive) 10%, transparent); border:1px solid color-mix(in oklch, var(--destructive) 30%, transparent); color:var(--destructive); font-size:13px; font-weight:500;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:0 0 auto;"><circle cx="12" cy="12" r="10"></circle><path d="M12 8v4"></path><path d="M12 16h.01"></path></svg>
+            {{ error }}
+          </div>
+        </sc-if>
+
+        <div style="margin-top:24px;">
+          <label style="display:block; font-size:13px; font-weight:500; margin-bottom:7px;">Email</label>
+          <input type="email" value="{{ email }}" onInput="{{ onEmail }}" onKeyDown="{{ onKey }}" placeholder="you@rivera.house" autocomplete="username" style="width:100%; height:42px; padding:0 13px; border-radius:10px; border:1px solid var(--input); background:var(--background); color:var(--foreground); outline:none; font-size:14px; transition:border-color 0.15s;" style-focus="border-color:var(--ring); box-shadow:0 0 0 3px color-mix(in oklch, var(--ring) 18%, transparent);" />
+        </div>
+
+        <div style="margin-top:16px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:7px;">
+            <label style="font-size:13px; font-weight:500;">Password</label>
+            <button onClick="{{ onForgot }}" style="font-size:12.5px; font-weight:500; color:var(--primary);" style-hover="text-decoration:underline;">Forgot?</button>
+          </div>
+          <div style="position:relative;">
+            <input type="{{ pwType }}" value="{{ password }}" onInput="{{ onPassword }}" onKeyDown="{{ onKey }}" placeholder="••••••••" autocomplete="current-password" style="width:100%; height:42px; padding:0 44px 0 13px; border-radius:10px; border:1px solid var(--input); background:var(--background); color:var(--foreground); outline:none; font-size:14px; transition:border-color 0.15s;" style-focus="border-color:var(--ring); box-shadow:0 0 0 3px color-mix(in oklch, var(--ring) 18%, transparent);" />
+            <button onClick="{{ togglePw }}" title="Show password" style="position:absolute; top:0; right:0; width:42px; height:42px; display:grid; place-items:center; color:var(--muted-foreground);" style-hover="color:var(--foreground);">{{ pwIcon }}</button>
+          </div>
+        </div>
+
+        <div style="display:flex; align-items:center; gap:9px; margin-top:16px;">
+          <button onClick="{{ toggleRemember }}" role="checkbox" style="{{ rememberBoxStyle }}">{{ rememberCheck }}</button>
+          <button onClick="{{ toggleRemember }}" style="font-size:13px; color:var(--muted-foreground);">Keep me signed in on this device</button>
+        </div>
+
+        <button onClick="{{ onSubmit }}" style="{{ submitStyle }}">
+          <sc-if value="{{ submitting }}" hint-placeholder-val="">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="animation:lgspin 0.9s linear infinite;"><path d="M21 12a9 9 0 1 1-6.219-8.56"></path></svg>
+          </sc-if>
+          {{ signInLabel }}
+        </button>
+
+        <sc-if value="{{ showPasskey }}" hint-placeholder-val="{{ true }}">
+        <div>
+          <div style="display:flex; align-items:center; gap:12px; margin:20px 0;">
+            <div style="flex:1; height:1px; background:var(--border);"></div>
+            <span style="font-size:12px; color:var(--muted-foreground);">or</span>
+            <div style="flex:1; height:1px; background:var(--border);"></div>
+          </div>
+          <button onClick="{{ onPasskey }}" style="width:100%; height:42px; display:flex; align-items:center; justify-content:center; gap:9px; border-radius:10px; border:1px solid var(--border); background:var(--card); color:var(--foreground); font-size:14px; font-weight:500;" style-hover="background:var(--secondary);">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"></circle><path d="m10.85 12.15 8.15-8.15"></path><path d="m18 5 2 2"></path><path d="m15 8 2 2"></path></svg>
+            Sign in with a passkey
+          </button>
+        </div>
+        </sc-if>
+
+        <p style="font-size:13px; color:var(--muted-foreground); text-align:center; margin:24px 0 0;">New here? Ask an administrator for an invite.</p>
+      </div>
+      </sc-if>
+
+    </div>
+  </div>
+</div>
+
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;$preview&quot;:{&quot;width&quot;:1280,&quot;height&quot;:820},&quot;theme&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;default&quot;:&quot;system&quot;,&quot;options&quot;:[&quot;light&quot;,&quot;dark&quot;,&quot;system&quot;],&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;Display&quot;},&quot;layout&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;default&quot;:&quot;split&quot;,&quot;options&quot;:[&quot;split&quot;,&quot;centered&quot;],&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;Layout&quot;,&quot;label&quot;:&quot;Layout&quot;},&quot;showPasskey&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;Layout&quot;,&quot;label&quot;:&quot;Passkey option&quot;}}">
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = {
+      email: '', password: '', showPw: false, remember: true,
+      error: '', submitting: false, done: false,
+      systemDark: !!(typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
+    };
+  }
+  componentDidMount() {
+    if (typeof window !== 'undefined' && window.matchMedia) {
+      this._mq = window.matchMedia('(prefers-color-scheme: dark)');
+      this._mqh = e => { this.setState({ systemDark: e.matches }); this._applyTheme(); };
+      if (this._mq.addEventListener) this._mq.addEventListener('change', this._mqh);
+      this.setState({ systemDark: this._mq.matches });
+    }
+    this._applyTheme();
+  }
+  componentDidUpdate() { this._applyTheme(); }
+  componentWillUnmount() { if (this._mq && this._mqh && this._mq.removeEventListener) this._mq.removeEventListener('change', this._mqh); }
+  effectiveTheme() {
+    const t = this.props.theme || 'system';
+    return t === 'system' ? (this.state.systemDark ? 'dark' : 'light') : t;
+  }
+  _applyTheme() {
+    if (typeof document === 'undefined') return;
+    try {
+      const eff = this.effectiveTheme();
+      document.documentElement.setAttribute('data-theme', eff);
+      document.documentElement.style.colorScheme = eff;
+      if (document.body) document.body.style.background = 'var(--background)';
+    } catch (e) {}
+  }
+  submit() {
+    const S = this.state;
+    if (S.submitting) return;
+    if (!S.email.trim() || !S.password) { this.setState({ error: 'Enter your email and password to continue.' }); return; }
+    if (S.email.indexOf('@') < 0) { this.setState({ error: 'That email address doesn’t look right.' }); return; }
+    this.setState({ submitting: true, error: '' });
+    setTimeout(() => this.setState({ submitting: false, done: true }), 1300);
+  }
+  passkey() {
+    if (this.state.submitting) return;
+    this.setState({ submitting: true, error: '' });
+    setTimeout(() => this.setState({ submitting: false, done: true }), 1100);
+  }
+  icon(name) {
+    const R = React.createElement;
+    const svg = (kids) => R('svg', { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' }, kids);
+    if (name === 'eye') return svg([R('path', { key: 1, d: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z' }), R('circle', { key: 2, cx: 12, cy: 12, r: 3 })]);
+    return svg([R('path', { key: 1, d: 'M9.9 4.24A9.1 9.1 0 0 1 12 4c6.5 0 10 7 10 7a13.2 13.2 0 0 1-1.67 2.68' }), R('path', { key: 2, d: 'M6.6 6.6C4 8.3 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6' }), R('path', { key: 3, d: 'M14.1 14.1a3 3 0 0 1-4.2-4.2' }), R('path', { key: 4, d: 'm2 2 20 20' })]);
+  }
+  renderVals() {
+    const S = this.state;
+    const isSplit = (this.props.layout || 'split') === 'split';
+    const rememberBox = {
+      width: '18px', height: '18px', flex: '0 0 auto', borderRadius: '5px',
+      border: '1.5px solid ' + (S.remember ? 'var(--primary)' : 'var(--input)'),
+      background: S.remember ? 'var(--primary)' : 'transparent',
+      color: 'var(--primary-foreground)', display: 'grid', placeItems: 'center', transition: 'all 0.12s'
+    };
+    const submitStyle = {
+      width: '100%', height: '44px', marginTop: '22px', borderRadius: '10px',
+      background: 'var(--primary)', color: 'var(--primary-foreground)', fontSize: '14px', fontWeight: 600,
+      display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '9px',
+      opacity: S.submitting ? 0.85 : 1
+    };
+    const formPanelStyle = {
+      flex: isSplit ? '0 0 46%' : '1', minWidth: 0, display: 'flex', alignItems: 'center',
+      justifyContent: 'center', padding: '40px 32px', background: 'var(--background)'
+    };
+    return {
+      dataTheme: this.effectiveTheme(),
+      isSplit, smallBrand: 'Manifold',
+      email: S.email, password: S.password, pwType: S.showPw ? 'text' : 'password',
+      onEmail: e => this.setState({ email: e.target.value, error: '' }),
+      onPassword: e => this.setState({ password: e.target.value, error: '' }),
+      onKey: e => { if (e.key === 'Enter') this.submit(); },
+      togglePw: () => this.setState({ showPw: !S.showPw }), pwIcon: this.icon(S.showPw ? 'eyeoff' : 'eye'),
+      remember: S.remember, toggleRemember: () => this.setState({ remember: !S.remember }),
+      rememberBoxStyle: rememberBox,
+      rememberCheck: S.remember ? React.createElement('svg', { width: 12, height: 12, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 3, strokeLinecap: 'round', strokeLinejoin: 'round' }, React.createElement('path', { d: 'M20 6 9 17l-5-5' })) : null,
+      hasError: !!S.error, error: S.error,
+      submitting: S.submitting, done: S.done, notDone: !S.done,
+      signInLabel: S.submitting ? 'Signing in…' : 'Sign in',
+      onSubmit: () => this.submit(), onPasskey: () => this.passkey(),
+      onForgot: () => this.setState({ error: 'Password reset link sent — check your inbox.' }),
+      showPasskey: this.props.showPasskey !== false,
+      submitStyle, formPanelStyle
+    };
+  }
+}
+</script>
+</body>
+</html>
