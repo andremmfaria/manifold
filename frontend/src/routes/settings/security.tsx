@@ -11,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   useGetSessionSettings,
   useUpdateSessionSettings,
@@ -19,8 +20,8 @@ import {
 
 // Moved from the old standalone `/settings/security` route into the Admin > Security policy
 // tab (plan §8 Phase 4 item 4, C-12). This existing idle-timeout control is kept fully
-// functional; broader policy controls (password rules, lockout, MFA enforcement) are still a
-// stub cross-referencing Phase I.8.
+// functional; Phase I.8 added the password/lockout policy config below. MFA enforcement is
+// still a stub cross-referencing Phase I.4 (passkeys/2FA, landing separately).
 export const settingsSecurityRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings/admin/security-policy',
@@ -51,10 +52,20 @@ function SecuritySettingsPage() {
 
   // Local state in minutes — convert to/from seconds at the boundary.
   const [minutes, setMinutes] = useState<string>('')
+  const [passwordMinLength, setPasswordMinLength] = useState('')
+  const [passwordRequireUppercase, setPasswordRequireUppercase] = useState(false)
+  const [passwordRequireNumber, setPasswordRequireNumber] = useState(false)
+  const [lockoutThreshold, setLockoutThreshold] = useState('')
+  const [lockoutDurationMinutes, setLockoutDurationMinutes] = useState('')
   const [hydrated, setHydrated] = useState(false)
 
   if (settings && !hydrated) {
     setMinutes(String(Math.round(settings.idle_ttl_seconds / 60)))
+    setPasswordMinLength(String(settings.password_min_length))
+    setPasswordRequireUppercase(settings.password_require_uppercase)
+    setPasswordRequireNumber(settings.password_require_number)
+    setLockoutThreshold(String(settings.lockout_threshold))
+    setLockoutDurationMinutes(String(settings.lockout_duration_minutes))
     setHydrated(true)
   }
 
@@ -68,7 +79,7 @@ function SecuritySettingsPage() {
           queryClient.invalidateQueries({ queryKey: getGetSessionSettingsQueryKey() })
           setHydrated(false)
         } else if (result.status === 422) {
-          toast.error('Invalid value — must be between 10 and 480 minutes')
+          toast.error('Invalid value — check the ranges below')
         } else {
           toast.error('Failed to save session settings')
         }
@@ -83,11 +94,35 @@ function SecuritySettingsPage() {
     e.preventDefault()
     const val = Number(minutes)
     if (!Number.isInteger(val) || val < MIN_MINUTES || val > MAX_MINUTES) {
-      setValidationError(`Must be a whole number between ${MIN_MINUTES} and ${MAX_MINUTES} minutes`)
+      setValidationError(`Idle timeout must be a whole number between ${MIN_MINUTES} and ${MAX_MINUTES} minutes`)
+      return
+    }
+    const minLength = Number(passwordMinLength)
+    if (!Number.isInteger(minLength) || minLength < 4 || minLength > 128) {
+      setValidationError('Password minimum length must be a whole number between 4 and 128')
+      return
+    }
+    const threshold = Number(lockoutThreshold)
+    if (!Number.isInteger(threshold) || threshold < 0) {
+      setValidationError('Lockout threshold must be a whole number of at least 0')
+      return
+    }
+    const lockoutMinutes = Number(lockoutDurationMinutes)
+    if (!Number.isInteger(lockoutMinutes) || lockoutMinutes < 1) {
+      setValidationError('Lockout duration must be a whole number of at least 1 minute')
       return
     }
     setValidationError(null)
-    saveMutation.mutate({ data: { idle_ttl_seconds: val * 60 } })
+    saveMutation.mutate({
+      data: {
+        idle_ttl_seconds: val * 60,
+        password_min_length: minLength,
+        password_require_uppercase: passwordRequireUppercase,
+        password_require_number: passwordRequireNumber,
+        lockout_threshold: threshold,
+        lockout_duration_minutes: lockoutMinutes,
+      },
+    })
   }
 
   if (isLoading) {
@@ -118,17 +153,18 @@ function SecuritySettingsPage() {
           </p>
         </div>
 
-        <NotYetAvailableBanner phaseRef="Phase I.8">
-          Only idle-session timeout is configurable today. Broader policy controls (password rules,
-          lockout thresholds, MFA enforcement) are coming.
+        <NotYetAvailableBanner phaseRef="Phase I.4">
+          Password rules and lockout thresholds below are enforced nowhere yet — no login,
+          password-change, or user-creation path in this app currently checks them. MFA
+          enforcement is a separate, not-yet-built feature.
         </NotYetAvailableBanner>
 
-        <Card>
-          <CardHeader className="border-b">
-            <CardTitle>Idle session timeout</CardTitle>
-          </CardHeader>
-          <CardContent className="pt-6">
-            <form onSubmit={handleSave} className="space-y-6">
+        <form onSubmit={handleSave} className="space-y-8">
+          <Card>
+            <CardHeader className="border-b">
+              <CardTitle>Idle session timeout</CardTitle>
+            </CardHeader>
+            <CardContent className="pt-6">
               <div className="space-y-1.5">
                 <Label htmlFor="idle-timeout">Timeout (minutes)</Label>
                 <Input
@@ -144,21 +180,91 @@ function SecuritySettingsPage() {
                   className="w-40"
                   aria-describedby="idle-timeout-hint"
                 />
-                {validationError && <p className="text-sm text-destructive">{validationError}</p>}
                 <p id="idle-timeout-hint" className="text-sm text-muted-foreground">
                   Idle timeout — users are warned 60 seconds before disconnect and can extend by 10
                   minutes. Allowed range: {MIN_MINUTES}–{MAX_MINUTES} minutes.
                 </p>
               </div>
+            </CardContent>
+          </Card>
 
-              <div className="pt-2">
-                <Button type="submit" disabled={saveMutation.isPending}>
-                  {saveMutation.isPending ? 'Saving…' : 'Save settings'}
-                </Button>
+          <Card>
+            <CardHeader className="border-b">
+              <CardTitle>Password policy</CardTitle>
+            </CardHeader>
+            <CardContent className="pt-6 space-y-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="password-min-length">Minimum length</Label>
+                <Input
+                  id="password-min-length"
+                  type="number"
+                  min={4}
+                  max={128}
+                  value={passwordMinLength}
+                  onChange={(e) => {
+                    setPasswordMinLength(e.target.value)
+                    setValidationError(null)
+                  }}
+                  className="w-40"
+                />
               </div>
-            </form>
-          </CardContent>
-        </Card>
+              <label className="flex items-center gap-2">
+                <Checkbox
+                  checked={passwordRequireUppercase}
+                  onCheckedChange={(v) => setPasswordRequireUppercase(v === true)}
+                />
+                <Label className="font-normal cursor-pointer">Require an uppercase letter</Label>
+              </label>
+              <label className="flex items-center gap-2">
+                <Checkbox
+                  checked={passwordRequireNumber}
+                  onCheckedChange={(v) => setPasswordRequireNumber(v === true)}
+                />
+                <Label className="font-normal cursor-pointer">Require a number</Label>
+              </label>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="lockout-threshold">Lockout after (failed attempts)</Label>
+                  <Input
+                    id="lockout-threshold"
+                    type="number"
+                    min={0}
+                    value={lockoutThreshold}
+                    onChange={(e) => {
+                      setLockoutThreshold(e.target.value)
+                      setValidationError(null)
+                    }}
+                    aria-describedby="lockout-threshold-hint"
+                  />
+                  <p id="lockout-threshold-hint" className="text-xs text-muted-foreground">
+                    0 disables lockout.
+                  </p>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="lockout-duration">Lockout duration (minutes)</Label>
+                  <Input
+                    id="lockout-duration"
+                    type="number"
+                    min={1}
+                    value={lockoutDurationMinutes}
+                    onChange={(e) => {
+                      setLockoutDurationMinutes(e.target.value)
+                      setValidationError(null)
+                    }}
+                  />
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {validationError && <p className="text-sm text-destructive">{validationError}</p>}
+
+          <div>
+            <Button type="submit" disabled={saveMutation.isPending}>
+              {saveMutation.isPending ? 'Saving…' : 'Save settings'}
+            </Button>
+          </div>
+        </form>
       </div>
     </AppShell>
   )

@@ -83,9 +83,17 @@ export class EmailWebhookEvent extends UuidEntity {
 }
 
 /**
- * `instance_session_settings` (0008_session_idle_timeout). Singleton row (`id="default"`).
- * DRIFT A: `idle_ttl_seconds` has a DB-level `server_default '900'` in alembic head, ORM-only
- * (`default=900`) in the Python model.
+ * `instance_session_settings` (0008_session_idle_timeout, +Phase I.8 password policy columns).
+ * Singleton row (`id="default"`). DRIFT A: `idle_ttl_seconds` has a DB-level `server_default
+ * '900'` in alembic head, ORM-only (`default=900`) in the Python model.
+ *
+ * Phase I.8 (plan §9 item 8) added the 5 `password*`/`lockout*` columns below. Scope note, same
+ * boundary as I.2/I.3/I.7: these are config VALUES only. No code path in this repo currently
+ * enforces password length/complexity or login-attempt lockout at all (verified: no such check
+ * anywhere in `domain/users.ts`/`handlers/auth.ts`, matching the Python original, which never
+ * enforced this either) -- wiring real enforcement into the login/change-password/create-user
+ * paths is a separate, security-sensitive behavior change explicitly deferred, not silently
+ * implied by this config existing. Flagged here and in the contract/handler/frontend copy.
  */
 @Entity({ tableName: "instance_session_settings" })
 export class InstanceSessionSettings {
@@ -94,6 +102,22 @@ export class InstanceSessionSettings {
 
   @Property({ type: "integer", default: 900 })
   idleTtlSeconds: number = 900;
+
+  @Property({ type: "integer", default: 8 })
+  passwordMinLength: number = 8;
+
+  @Property({ type: "boolean", default: false })
+  passwordRequireUppercase: boolean = false;
+
+  @Property({ type: "boolean", default: false })
+  passwordRequireNumber: boolean = false;
+
+  /** 0 = lockout disabled. */
+  @Property({ type: "integer", default: 0 })
+  lockoutThreshold: number = 0;
+
+  @Property({ type: "integer", default: 15 })
+  lockoutDurationMinutes: number = 15;
 
   @Property({ type: "datetime", onCreate: () => new Date() })
   createdAt!: Opt<Date>;
