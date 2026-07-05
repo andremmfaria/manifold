@@ -69,9 +69,10 @@ function route(method: string, pathTemplate: string): RoutePattern {
 }
 
 /**
- * The exact 6-route public allowlist from plan §8 Phase F0 task 2, verified against
- * `main.py`'s router mounts + each route's own decorator (no route here has any `Depends(
- * get_current_user...)` in the Python source):
+ * The exact public allowlist -- originally the 6-route set from plan §8 Phase F0 task 2, verified
+ * against `main.py`'s router mounts + each route's own decorator (no route here has any `Depends(
+ * get_current_user...)` in the Python source), PLUS 1 net-new Phase I.12 addition (no Python
+ * counterpart exists for this route at all):
  *   - `POST /api/v1/auth/login`               (`auth.py::login`)
  *   - `POST /api/v1/auth/logout`               (`auth.py::logout` -- corrected here: the doc
  *     comment above previously asserted "no route here has any Depends(get_current_user...)"
@@ -83,6 +84,9 @@ function route(method: string, pathTemplate: string): RoutePattern {
  *   - `GET  /api/v1/providers/{type}/callback` (`providers.py::provider_callback`)
  *   - `POST /api/v1/email/webhooks/{provider}` (`email_webhooks.py::ingest_email_webhook`)
  *   - `GET  /health`                           (mounted bare, NOT under `/api/v1` -- see `main.py`)
+ *   - `POST /api/v1/auth/accept-invite`        (Phase I.12, plan §9 item 12 -- the invitee has no
+ *     session/cookie at all yet, by construction; this is the one route an anonymous prospective
+ *     user can call)
  * Exported so a test can assert this array's exact length/shape (repo-grep-equivalent check per
  * the plan's acceptance criterion) instead of only testing behavior.
  */
@@ -93,6 +97,7 @@ export const PUBLIC_ROUTES: readonly RoutePattern[] = [
   route("GET", "/api/v1/providers/{type}/callback"),
   route("POST", "/api/v1/email/webhooks/{provider}"),
   route("GET", "/health"),
+  route("POST", "/api/v1/auth/accept-invite"),
 ];
 
 /**

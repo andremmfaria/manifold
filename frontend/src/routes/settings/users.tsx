@@ -2,7 +2,6 @@ import { createRoute, redirect, useNavigate } from '@tanstack/react-router'
 import { rootRoute } from '../__root'
 import { AppShell } from '@/components/layout/AppShell'
 import { SettingsTabs } from '@/components/layout/SettingsTabs'
-import { NotYetAvailable } from '@/components/NotYetAvailable'
 import type { AuthContextValue } from '@/features/auth/AuthProvider'
 import { useQueryClient } from '@tanstack/react-query'
 import { useState, useMemo, useRef } from 'react'
@@ -33,6 +32,7 @@ import {
 import { DataTable } from '@/components/ui/data-table'
 import { useUsers, useCreateUser, useUpdateUser } from '@/features/users/useUsers'
 import { getListUsersQueryKey } from '@/generated/users/users'
+import { useInviteUser } from '@/generated/admin/admin'
 import type { User } from '@/generated/models'
 
 // Moved from the old standalone `/settings/users` route into the Admin > Users tab (plan §8
@@ -329,13 +329,45 @@ function BulkImportDialog({ onImported }: { onImported: () => void }) {
   )
 }
 
-// ─── Invite user (stub, R-e) ────────────────────────────────────────────────────
-// No email-invite flow exists yet — the button is a real, discoverable affordance (not a
-// dead/disabled control) that opens an explicit "not yet available" state, per the plan's
-// no-silent-gap rule. Cross-references Phase I.12, which lands the real invite flow.
+// ─── Invite user (Phase I.12) ────────────────────────────────────────────────────
+// Real email-invite flow: creates the invited user immediately (inactive, no password) and
+// emails them an accept-invite link. Requires an email transport to actually be configured
+// (Admin > Email) -- if delivery fails, the backend rolls back the created user so the
+// username/email are free to retry, and this dialog surfaces that failure rather than silently
+// pretending it succeeded.
 
 function InviteUserDialog() {
   const [open, setOpen] = useState(false)
+  const [username, setUsername] = useState('')
+  const [email, setEmail] = useState('')
+  const [isSuperadmin, setIsSuperadmin] = useState(false)
+  const queryClient = useQueryClient()
+
+  const inviteMutation = useInviteUser({
+    mutation: {
+      onSuccess: (res) => {
+        if (res.status === 202) {
+          toast.success(`Invite sent to ${email}`)
+          queryClient.invalidateQueries({ queryKey: getListUsersQueryKey() })
+          setUsername('')
+          setEmail('')
+          setIsSuperadmin(false)
+          setOpen(false)
+        } else if (res.status === 409) {
+          toast.error('That email address is already in use')
+        } else {
+          toast.error('Failed to send invite')
+        }
+      },
+      onError: () => toast.error('Failed to send invite — check that an email provider is configured'),
+    },
+  })
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    inviteMutation.mutate({ data: { username, email, is_superadmin: isSuperadmin } })
+  }
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -346,11 +378,45 @@ function InviteUserDialog() {
           <DialogTitle>Invite user</DialogTitle>
           <DialogDescription>Send an email invitation for someone to join.</DialogDescription>
         </DialogHeader>
-        <NotYetAvailable
-          title="Email invites"
-          description="Inviting a user by email isn't available yet. Use Create User or Bulk add (JSON) below in the meantime."
-          phaseRef="Phase I.12"
-        />
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="invite-username">Username</Label>
+            <Input
+              id="invite-username"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              required
+              autoComplete="off"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="invite-email">Email</Label>
+            <Input
+              id="invite-email"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+          </div>
+          <div className="flex items-center gap-2 pt-1">
+            <input
+              type="checkbox"
+              id="invite-is-superadmin"
+              checked={isSuperadmin}
+              onChange={(e) => setIsSuperadmin(e.target.checked)}
+              className="h-4 w-4 rounded border-input accent-primary"
+            />
+            <Label htmlFor="invite-is-superadmin" className="font-normal cursor-pointer">
+              Grant superadmin
+            </Label>
+          </div>
+          <DialogFooter>
+            <Button type="submit" disabled={inviteMutation.isPending}>
+              {inviteMutation.isPending ? 'Sending…' : 'Send invite'}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   )

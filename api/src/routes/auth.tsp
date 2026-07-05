@@ -84,4 +84,13 @@ interface Auth {
   revokeOtherSessions(): {
     @statusCode statusCode: 204;
   } | AuthErrors;
+
+  /** Phase I.12 (plan §9 item 12): completes the email-invite flow. PUBLIC route -- no auth
+   * cookie exists yet (see middleware/auth.ts's PUBLIC_ROUTES, which this addition extends). */
+  @post
+  @route("/accept-invite")
+  @operationId("acceptInvite")
+  acceptInvite(@body body: AcceptInviteRequest): {
+    @statusCode statusCode: 204;
+  } | UnauthorizedError | UnprocessableEntityError;
 }

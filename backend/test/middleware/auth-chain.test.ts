@@ -16,21 +16,23 @@ import {
 // Public-route allowlist (plan §8 Phase F0 task 2 / acceptance: "exactly matches the 5 routes")
 // ---------------------------------------------------------------------------
 
-test("PUBLIC_ROUTES contains exactly the 6 routes from main.py/deps.py, no more, no fewer", () => {
-  assert.equal(PUBLIC_ROUTES.length, 6);
+test("PUBLIC_ROUTES contains exactly the 6 Python-parity routes plus Phase I.12's accept-invite (7 total), no more, no fewer", () => {
+  assert.equal(PUBLIC_ROUTES.length, 7);
   assert.ok(isPublicRoute("POST", "/api/v1/auth/login"));
   assert.ok(isPublicRoute("POST", "/api/v1/auth/logout"));
   assert.ok(isPublicRoute("POST", "/api/v1/auth/refresh"));
   assert.ok(isPublicRoute("GET", "/api/v1/providers/truelayer/callback"));
   assert.ok(isPublicRoute("POST", "/api/v1/email/webhooks/ses"));
   assert.ok(isPublicRoute("GET", "/health"));
+  assert.ok(isPublicRoute("POST", "/api/v1/auth/accept-invite"));
   // Health lives bare, NOT under /api/v1 (main.py mounts it directly on the app, every other
   // router is mounted under /api/v1/...) -- a wrong prefix here would silently gate it.
   assert.equal(isPublicRoute("GET", "/api/v1/health"), false);
-  // No 7th route: a sibling method/path must NOT be silently exempted.
+  // No 8th route: a sibling method/path must NOT be silently exempted.
   assert.equal(isPublicRoute("GET", "/api/v1/auth/login"), false);
   assert.equal(isPublicRoute("DELETE", "/api/v1/auth/login"), false);
   assert.equal(isPublicRoute("GET", "/api/v1/users"), false);
+  assert.equal(isPublicRoute("GET", "/api/v1/auth/accept-invite"), false);
 });
 
 test("public routes never run the auth chain, even with no token at all", async () => {

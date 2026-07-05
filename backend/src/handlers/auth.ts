@@ -32,6 +32,7 @@ import { getCurrentSessionByRefreshToken, hashToken } from "../auth/session.js";
 import { DEFAULT_IDLE_TTL_SECONDS, getIdleTtlSeconds } from "../auth/session-settings.js";
 import { jwtSigningKey } from "../crypto/encryption.js";
 import { changePassword, revokeSessionTokens, updateUser, verifyPassword } from "../domain/users.js";
+import { acceptInvite as acceptInviteDomain } from "../domain/invites.js";
 import { RefreshToken, User, UserSession } from "../entities/users.js";
 import { route, type HandlerRoute } from "./route-types.js";
 
@@ -398,6 +399,18 @@ export function createAuthHandlers(deps: AuthHandlerDeps): { routes: HandlerRout
     })().catch(next);
   };
 
+  /** Phase I.12 (plan §9 item 12): PUBLIC route (see PUBLIC_ROUTES in middleware/auth.ts) -- runs
+   *  before F0's auth middleware, so it forks its own EM rather than reading `req.authEm` (which
+   *  won't be set), same convention as `providers.ts::providerCallback`. */
+  const acceptInvite: RequestHandler = (req, res, next) => {
+    void (async () => {
+      const em = forkEm();
+      const body = req.body as { token: string; password: string };
+      await acceptInviteDomain(em, body.token, body.password);
+      res.status(204).end();
+    })().catch(next);
+  };
+
   const listSessions: RequestHandler = (req, res, next) => {
     void (async () => {
       const user = req.authUser!;
@@ -454,6 +467,7 @@ export function createAuthHandlers(deps: AuthHandlerDeps): { routes: HandlerRout
       route("get", "/api/v1/auth/sessions", listSessions),
       route("delete", "/api/v1/auth/sessions/:session_id", revokeSession),
       route("post", "/api/v1/auth/sessions/revoke-others", revokeOtherSessions),
+      route("post", "/api/v1/auth/accept-invite", acceptInvite),
     ],
   };
 }

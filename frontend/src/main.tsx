@@ -9,6 +9,7 @@ import { ThemeProvider } from '@/features/theme/ThemeProvider'
 import { rootRoute } from '@/routes/__root'
 import { indexRoute } from '@/routes/index'
 import { loginRoute } from '@/routes/login'
+import { acceptInviteRoute } from '@/routes/accept-invite'
 import { changePasswordRoute } from '@/routes/change-password'
 import { connectionsRoute } from '@/routes/connections/index'
 import { connectRoute } from '@/routes/connections/connect'
@@ -54,6 +55,7 @@ import { notifiersNewRoute } from '@/routes/notifiers/new'
 const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
+  acceptInviteRoute,
   changePasswordRoute,
   dashboardRoute,
   alarmsIndexRoute,

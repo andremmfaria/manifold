@@ -91,6 +91,9 @@ export interface CreateAppOptions {
 const DOMAIN_ERROR_STATUS: Record<string, { status: number; code: string }> = {
   ConflictError: { status: 409, code: "conflict" },
   InvalidCredentialsError: { status: 401, code: "invalid_credentials" },
+  /** Phase I.12: one shape for unknown/already-used/expired invite tokens (401, same family as
+   *  InvalidCredentialsError) -- deliberately indistinguishable so a prober can't tell which. */
+  InvalidInviteError: { status: 401, code: "invalid_invite" },
 };
 
 const domainErrorHandler: ErrorRequestHandler = (err, _req, res, next) => {

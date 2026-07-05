@@ -88,3 +88,14 @@ model HeartbeatResponse {
   idle_expires_in_seconds: int32;
   idle_ttl_seconds: int32;
 }
+
+/** Phase I.12 (plan §9 item 12): completes the email-invite flow -- the invitee follows the
+ * emailed link (which carries `token`) and sets their own password here. Public route (no auth
+ * cookie exists yet); see middleware/auth.ts's PUBLIC_ROUTES. */
+model AcceptInviteRequest {
+  token: string;
+  // No @minLength -- matches this contract's existing convention (ChangePasswordRequest.
+  // new_password has no length constraint either; Python never enforced one, and I.8's
+  // password-policy config is a stored value, not yet wired into any actual validation path).
+  password: string;
+}

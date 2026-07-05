@@ -2,6 +2,7 @@ import "@typespec/http";
 import "@typespec/openapi";
 import "../models/common.tsp";
 import "../models/admin.tsp";
+import "../models/users.tsp";
 
 using TypeSpec.Http;
 using TypeSpec.OpenAPI;
@@ -52,4 +53,14 @@ interface Admin {
     @statusCode statusCode: 202;
     @body body: StatusResponse;
   } | AuthErrors;
+
+  /** Phase I.12 (plan §9 item 12): email-invite flow, no Python equivalent. See
+   * backend/src/entities/invites.ts's doc comment for the design. */
+  @post
+  @route("/users/invite")
+  @operationId("inviteUser")
+  inviteUser(@body body: UserInviteRequest): {
+    @statusCode statusCode: 202;
+    @body body: StatusResponse;
+  } | AuthErrors | ConflictError | UnprocessableEntityError;
 }

@@ -44,6 +44,16 @@ model UserLookupResponse {
   last_name?: string;
 }
 
+/** Phase I.12 (plan §9 item 12): net-new email-invite flow, no Python counterpart. Creates the
+ * user immediately (inactive, password deferred until acceptance) and emails an accept-invite
+ * link -- see backend/src/entities/invites.ts's doc comment for the full design rationale. */
+model UserInviteRequest {
+  @minLength(1)
+  username: string;
+  email: string;
+  is_superadmin?: boolean = false;
+}
+
 /** Phase I.5 (plan §9 item 5): the 11 resource groups a grant can cover, one row per
  * (owner, grantee, resource_group) rather than one whole-account `role` per (owner, grantee).
  * Matches `backend/src/entities/users.ts`'s `RESOURCE_GROUPS` exactly -- see that file's doc

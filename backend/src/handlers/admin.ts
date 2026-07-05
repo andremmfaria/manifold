@@ -24,6 +24,7 @@ import type { RequestHandler } from "express";
 
 import { requireSuperadmin } from "../middleware/auth.js";
 import { JobRunStatus } from "../entities/job-run-status.js";
+import { createInvite, sendInviteEmail } from "../domain/invites.js";
 import type { HandlerDeps, HandlerRoute } from "./route-types.js";
 import { route } from "./route-types.js";
 
@@ -33,8 +34,15 @@ const ALARM_EVAL_CRON = process.env.ALARM_EVAL_CRON ?? "*/5 * * * *";
 const RECURRENCE_DETECT_CRON = process.env.RECURRENCE_DETECT_CRON ?? "0 3 * * *";
 const CLEANUP_CRON = process.env.CLEANUP_CRON ?? "0 4 * * *";
 
+/** Matches `config.py::Settings.frontend_url` equivalent -- same convention as
+ *  `handlers/providers.ts::frontendUrlFromEnv` (no shared app-wide config module exists yet in
+ *  this port; every phase-owned module reads its own env vars where it needs them). */
+function frontendUrlFromEnv(): string {
+  return process.env.FRONTEND_URL ?? "http://localhost:3000";
+}
+
 export function createAdminHandlers(deps: HandlerDeps): { routes: HandlerRoute[] } {
-  const { jobsClient } = deps;
+  const { jobsClient, secretKey } = deps;
 
   const listAdminJobs: RequestHandler = (req, res, next) => {
     void (async () => {
@@ -91,6 +99,40 @@ export function createAdminHandlers(deps: HandlerDeps): { routes: HandlerRoute[]
     })().catch(next);
   };
 
+  /** Phase I.12 (plan §9 item 12): creates the invited user + invite row, then sends the email
+   *  inline (not via BullMQ -- see domain/invites.ts's doc comment on why). If the email send
+   *  itself throws, the just-created user + invite rows are deleted (compensating rollback)
+   *  before re-throwing as a 500 -- without this, a transient email failure would permanently
+   *  block that username/email from ever being (re-)invited, since `createInvite` treats an
+   *  existing username as a hard conflict with no "resume a stuck invite" path. */
+  const inviteUser: RequestHandler = (req, res, next) => {
+    void (async () => {
+      const em = req.authEm!;
+      const authUser = req.authUser!;
+      const body = req.body as { username: string; email: string; is_superadmin?: boolean };
+      const { user, invite, rawToken } = await createInvite(
+        em,
+        { username: body.username, email: body.email, isSuperadmin: body.is_superadmin ?? false },
+        authUser.id,
+        secretKey,
+      );
+      try {
+        const inviteUrl = `${frontendUrlFromEnv()}/accept-invite?token=${rawToken}`;
+        await sendInviteEmail(secretKey, em, {
+          toAddress: body.email,
+          username: user.username,
+          inviteUrl,
+        });
+      } catch (err) {
+        em.remove(invite);
+        em.remove(user);
+        await em.flush();
+        throw err;
+      }
+      res.status(202).json({ status: "invited" });
+    })().catch(next);
+  };
+
   return {
     routes: [
       route("get", "/api/v1/admin/jobs", requireSuperadmin, listAdminJobs),
@@ -118,6 +160,7 @@ export function createAdminHandlers(deps: HandlerDeps): { routes: HandlerRoute[]
         requireSuperadmin,
         triggerRunDataRetentionJobs,
       ),
+      route("post", "/api/v1/admin/users/invite", requireSuperadmin, inviteUser),
     ],
   };
 }
