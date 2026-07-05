@@ -49,19 +49,22 @@ services:
       - backend
     restart: unless-stopped
 
-  # Alembic migrations — only needs the database connection string.
+  # Phase H task 3 (migration plan §8): schema-VERIFICATION (re-runs Phase C's `schema-diff.ts`
+  # strict zero-semantic-difference check), not `alembic upgrade head` — see docker-compose.yml's
+  # `migrate` service for the full rationale, unchanged here. `target: builder` for the same
+  # reason as the Python image's own dev migrate service above it (needs the full source tree +
+  # devDependencies, not the pruned final stage).
   migrate:
     build:
-      context: ./backend
+      context: .
+      dockerfile: backend-node/Dockerfile
       target: builder
-    command: ["uv", "run", "alembic", "upgrade", "head"]
+    command: ["npx", "tsx", "backend-node/scripts/migrate-verify.ts"]
     # No env_file: each service is scoped to exactly the vars below. Values still come from
     # an optional ./.env (or shell) via ${VAR:-default} interpolation.
     environment:
       - DATABASE_URL=${DATABASE_URL:-sqlite+aiosqlite:///data/manifold.db}
     volumes:
-      - ./backend:/app
-      - venv-data:/app/.venv
       - manifold-data:/app/data
       # Example JSON-provider fixtures, reachable at /app/samples inside the container.
       # Use a connection path like: samples/json_examples/json-provider.example.json
@@ -72,11 +75,25 @@ services:
     restart: "no"
 
   # API process — app/auth/db/redis, job schedules (settings API), TrueLayer, notifier creds.
+  #
+  # Phase H task 2: build context/dockerfile swapped to backend-node/Dockerfile (`target:
+  # builder`, unlike docker-compose.yml's production `backend` service — dev wants the full
+  # source tree + `tsx watch` hot-reload, not the pruned final stage). Command runs
+  # `src/server.ts` (the production-shaped entrypoint: multi-dialect `DATABASE_URL` parsing,
+  # full app-startup lifecycle), NOT `src/index.ts` -- `index.ts` is explicitly a bare-metal-only
+  # dev shortcut (hardcodes SQLite, passes `DATABASE_URL` straight through with no URL-scheme
+  # parsing at all) that would silently misinterpret this file's own SQLAlchemy-style
+  # `DATABASE_URL` default. `tsx watch` gives the same hot-reload ergonomics either way.
   backend:
     build:
-      context: ./backend
+      context: .
+      dockerfile: backend-node/Dockerfile
       target: builder
-    command: uv run uvicorn manifold.main:app --host 0.0.0.0 --port 8000 --reload
+    # WORKDIR stays the builder stage's default (`/app`, NOT `/app/backend-node`) so
+    # `DATABASE_URL`'s relative-path default (`data/manifold.db`) resolves to `/app/data` --
+    # matching where the `manifold-data` volume is mounted below and Python's pre-cutover
+    # convention exactly (same reasoning as backend-node/Dockerfile's final-stage CMD).
+    command: npx tsx watch backend-node/src/server.ts
     ports:
       - "8000:8000"
     # No env_file: each service is scoped to exactly the vars below. Values still come from
@@ -84,6 +101,10 @@ services:
     environment:
       # ── Application ──
       - APP_ENV=${APP_ENV:-development}
+      # Node's own default is 4000 (backend-node/src/server.ts) — pinned to 8000 to match the
+      # unchanged "8000:8000" port mapping and existing nginx dev config's
+      # `proxy_pass http://backend:8000` (ops/https/nginx.dev.conf).
+      - PORT=${PORT:-8000}
       - SECRET_KEY=${SECRET_KEY:-dev-insecure-secret-change-me-0000000000000000}
       - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-["http://localhost:3000","http://localhost:5173"]}
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
@@ -116,8 +137,11 @@ services:
       - SMTP_PASSWORD=${SMTP_PASSWORD:-}
       - SYSTEM_NOTIFIER_ID=${SYSTEM_NOTIFIER_ID:-}
     volumes:
-      - ./backend:/app
-      - venv-data:/app/.venv
+      # Live source bind-mounts for `tsx watch` hot-reload -- `/app/node_modules` is NOT
+      # bind-mounted (stays the image's own hoisted install), matching frontend's established
+      # `- ./frontend:/app` + `- /app/node_modules` anonymous-volume pattern below.
+      - ./api:/app/api
+      - ./backend-node:/app/backend-node
       - manifold-data:/app/data
       # Example JSON-provider fixtures, reachable at /app/samples inside the container.
       # Use a connection path like: samples/json_examples/json-provider.example.json
@@ -129,8 +153,11 @@ services:
         condition: service_completed_successfully
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    # Node-equivalent of the prior Python urllib check (see docker-compose.yml's `backend`
+    # service for the same note on why this compose-level override must be updated alongside
+    # backend-node/Dockerfile's own baked-in HEALTHCHECK).
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8000/health').then((r)=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -138,17 +165,19 @@ services:
     restart: unless-stopped
 
   # Worker + scheduler — runs sync/alarm/recurrence/cleanup jobs and sends notifications.
+  #
+  # Phase H task 2: BullMQ worker/scheduler (`backend-node/src/jobs/tasker.ts`) replaces
+  # Taskiq's supervisord-managed pair -- same rationale as docker-compose.yml's
+  # `manifold-tasker` service. `tsx watch` (not plain `tsx`) for hot-reload parity with the
+  # `backend` service above; unlike Python's version this doesn't restart-loop on every DB write
+  # since SQLite lives under the separate `manifold-data` volume, not inside the bind-mounted
+  # source tree being watched.
   manifold-tasker:
     build:
-      context: ./backend
+      context: .
+      dockerfile: backend-node/Dockerfile
       target: builder
-    # NOTE: no --reload on the worker. The SQLite DB lives under /app/data (inside the
-    # bind-mounted source tree), so watchfiles sees every DB write and restarts the worker
-    # in a tight loop — killing in-flight tasks. Restart the container to pick up task code.
-    command: >
-      sh -c "uv run taskiq worker manifold.tasks.broker:broker manifold.tasks &
-               uv run taskiq scheduler manifold.tasks.scheduler:scheduler &
-               wait"
+    command: npx tsx watch backend-node/src/jobs/tasker.ts
     # No env_file: each service is scoped to exactly the vars below. Values still come from
     # an optional ./.env (or shell) via ${VAR:-default} interpolation.
     environment:
@@ -184,8 +213,8 @@ services:
       - SMTP_PASSWORD=${SMTP_PASSWORD:-}
       - SYSTEM_NOTIFIER_ID=${SYSTEM_NOTIFIER_ID:-}
     volumes:
-      - ./backend:/app
-      - venv-data:/app/.venv
+      - ./api:/app/api
+      - ./backend-node:/app/backend-node
       - manifold-data:/app/data
       # Example JSON-provider fixtures, reachable at /app/samples inside the container.
       # Use a connection path like: samples/json_examples/json-provider.example.json
@@ -219,6 +248,9 @@ services:
     restart: unless-stopped
 
 volumes:
-  venv-data:
+  # `venv-data` (Python .venv cache volume) retired -- no service references it after Phase H's
+  # backend-node swap; node_modules is baked into the image at build time instead (no bind-mount
+  # cache volume equivalent needed for a hot-reload dev loop, per the `backend`/`manifold-tasker`
+  # services' bind-mount comments above).
   manifold-data:
   manifold-certs:

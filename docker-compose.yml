@@ -46,11 +46,19 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # Alembic migrations — only needs the database connection string.
+  # Phase H task 3 (migration plan §8): schema-VERIFICATION, not a migration-applier. Cutover
+  # itself applies no new DDL (ADR #5) — this asserts the target DB already matches the expected
+  # schema (re-running Phase C's `schema-diff.ts` strict zero-semantic-difference check) and
+  # fails loudly if not, rather than running `alembic upgrade head`. `target: builder` (not the
+  # default final stage) because this needs `tsx`/`typescript`/the full `src`+`scripts` source
+  # tree — the final stage is deliberately pruned to runtime-only artifacts (dist + prod
+  # node_modules), per backend-node/Dockerfile's own comments.
   migrate:
     build:
-      context: ./backend
-    command: ["uv", "run", "alembic", "upgrade", "head"]
+      context: .
+      dockerfile: backend-node/Dockerfile
+      target: builder
+    command: ["npx", "tsx", "backend-node/scripts/migrate-verify.ts"]
     # No env_file: each service is scoped to exactly the vars below. Values still come from
     # an optional ./.env (or shell) via ${VAR:-default} interpolation.
     environment:
@@ -63,9 +71,16 @@ services:
 
   # API process — app/auth/db/redis, job schedules (surfaced via settings API),
   # the TrueLayer provider, and notifier fallback creds.
+  #
+  # Phase H task 2 (migration plan §8): build context/dockerfile swapped from the Python image to
+  # backend-node/Dockerfile's multi-stage Node build (`context: .` — repo root — not
+  # `./backend-node`, since that Dockerfile needs npm-workspace resolution; see its own top
+  # comment). `target` omitted -> defaults to the Dockerfile's LAST stage (`final`, the pruned
+  # runtime-only image), unlike the `migrate` service below which pins `target: builder`.
   backend:
     build:
-      context: ./backend
+      context: .
+      dockerfile: backend-node/Dockerfile
     ports:
       - "8000:8000"
     # No env_file: each service is scoped to exactly the vars below. Values still come from
@@ -73,6 +88,11 @@ services:
     environment:
       # ── Application ──
       - APP_ENV=${APP_ENV:-production}
+      # Node's own default is 4000 (backend-node/src/server.ts) — pinned to 8000 here to match
+      # the unchanged "8000:8000" port mapping above and the existing nginx configs'
+      # `proxy_pass http://backend:8000` (ops/https/nginx*.conf, frontend/nginx.conf), so the
+      # swap needs no changes to any of those three files.
+      - PORT=${PORT:-8000}
       # INSECURE default — override SECRET_KEY for any real deployment.
       - SECRET_KEY=${SECRET_KEY:-dev-insecure-secret-change-me-0000000000000000}
       - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-["http://localhost:3000","http://localhost:5173"]}
@@ -117,8 +137,11 @@ services:
       - ./samples:/app/samples:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    # Node-equivalent of the prior Python urllib check (this compose-level override takes
+    # precedence over backend-node/Dockerfile's own baked-in HEALTHCHECK instruction, so it must
+    # be updated here too, not just in the Dockerfile).
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8000/health').then((r)=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -126,10 +149,17 @@ services:
     restart: unless-stopped
 
   # Worker + scheduler — runs sync/alarm/recurrence/cleanup jobs and sends notifications.
+  #
+  # Phase H task 2: BullMQ worker/scheduler (`backend-node/src/jobs/tasker.ts`, ADR #3's single
+  # scheduler-registration + worker process) replaces Taskiq's supervisord-managed
+  # worker+scheduler pair — one Node process does both jobs here (registers the 4 cron
+  # schedulers idempotently, then runs the one BullMQ `Worker` that processes all 7 job types),
+  # so no supervisord/process-manager layer is needed.
   manifold-tasker:
     build:
-      context: ./backend
-    command: ["supervisord", "-c", "/app/supervisord.conf"]
+      context: .
+      dockerfile: backend-node/Dockerfile
+    command: ["node", "backend-node/dist/jobs/tasker.js"]
     # No env_file: each service is scoped to exactly the vars below. Values still come from
     # an optional ./.env (or shell) via ${VAR:-default} interpolation.
     environment:
