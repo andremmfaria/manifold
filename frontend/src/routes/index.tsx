@@ -11,6 +11,7 @@ import { AlarmStatusWidget } from '@/features/dashboard/AlarmStatusWidget'
 import { SyncStatusWidget } from '@/features/dashboard/SyncStatusWidget'
 import { ActivityWidget } from '@/features/dashboard/ActivityWidget'
 import { DashboardWidgetGrid } from '@/features/dashboard/DashboardWidgetGrid'
+import { BalanceHistorySection } from '@/features/dashboard/BalanceHistorySection'
 
 function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1)
@@ -52,6 +53,11 @@ function DashboardSection() {
         <SyncStatusWidget lastSyncAt={data.last_sync_at ?? null} />
         <ActivityWidget activity24h={data.activity_24h} />
       </div>
+
+      {/* Phase I.11: real cross-account aggregate, replacing the per-account fallback kept
+          through cutover. Renders nothing (not even a skeleton) once loaded if the caller has no
+          balance history yet -- not an error state, just nothing to show. */}
+      <BalanceHistorySection />
 
       <DashboardWidgetGrid dashboardSummary={data} />
     </div>

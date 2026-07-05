@@ -25,7 +25,7 @@
  */
 import type { RequestHandler } from "express";
 import type { EntityManager } from "@mikro-orm/core";
-import type { Decimal } from "decimal.js";
+import { Decimal } from "decimal.js";
 
 import { Account } from "../entities/accounts.js";
 import { Balance } from "../entities/cards.js";
@@ -298,6 +298,101 @@ export function createAccountsHandlers(deps: HandlerDeps): { routes: HandlerRout
     })().catch(next);
   };
 
+  // Phase I.11 (plan §9 item 11): cross-account balance-history aggregate, resolving the Overview
+  // chart's Phase 4 open question in favor of a real endpoint. MUST be registered (see the routes
+  // array below) BEFORE `/api/v1/accounts/:account_id` -- Express matches route patterns in
+  // registration order, so "balance-history" would otherwise be captured as an `account_id` path
+  // param by the earlier-registered param route.
+  const getBalanceHistory: RequestHandler = (req, res, next) => {
+    void (async () => {
+      const user = req.authUser!;
+      const em = req.authEm!;
+      const from = typeof req.query.from === "string" ? req.query.from : undefined;
+      const to = typeof req.query.to === "string" ? req.query.to : undefined;
+      const DEFAULT_WINDOW_DAYS = 90;
+      const toDate = to ? new Date(to) : new Date();
+      const fromDate = from
+        ? new Date(from)
+        : new Date(toDate.getTime() - DEFAULT_WINDOW_DAYS * 86_400_000);
+
+      const scope = await getAccessibleScope(em, user.id, "accounts", "R");
+      const scopeIds = [...scope];
+
+      // Account.currency and Balance.current are BOTH encrypted (same finding as
+      // dashboard.ts's total_balance) -- fanned out per owner, never a single cross-owner query
+      // decrypted under one shared DEK context.
+      type AccountSeries = { currency: string; points: Array<{ date: string; amount: Decimal }> };
+      const seriesByAccount = new Map<string, AccountSeries>();
+      await queryPerOwner(em, scopeIds, secretKey, async (ownerEm, ownerId) => {
+        const accounts = await ownerEm.find(Account, { user: ownerId } as never, {
+          fields: ["id", "currency"] as never,
+        });
+        for (const acct of accounts) {
+          const balances = await ownerEm.find(
+            Balance,
+            { account: acct.id, recordedAt: { $gte: fromDate, $lte: toDate } } as never,
+            { orderBy: { recordedAt: "asc" } },
+          );
+          const points: Array<{ date: string; amount: Decimal }> = [];
+          for (const bal of balances) {
+            if (bal.current == null) continue;
+            // Bucket by calendar day -- later same-day snapshots overwrite earlier ones (rows are
+            // ordered ascending), matching "most recent balance as of that day".
+            const date = bal.recordedAt.toISOString().slice(0, 10);
+            const amount = new Decimal(String(bal.current));
+            if (points.length > 0 && points[points.length - 1].date === date) {
+              points[points.length - 1] = { date, amount };
+            } else {
+              points.push({ date, amount });
+            }
+          }
+          if (points.length > 0) {
+            seriesByAccount.set(acct.id, { currency: acct.currency, points });
+          }
+        }
+        return [];
+      });
+
+      // Union of every distinct date any account has a snapshot on, sorted ascending.
+      const allDates = new Set<string>();
+      for (const series of seriesByAccount.values()) {
+        for (const p of series.points) allDates.add(p.date);
+      }
+      const sortedDates = [...allDates].sort();
+
+      // Forward-fill: for each date, each account contributes its most recent balance AS OF that
+      // date (carried forward from its last snapshot), and contributes nothing before its first.
+      const cursors = new Map<string, number>(); // account id -> index of its current point
+      for (const id of seriesByAccount.keys()) cursors.set(id, -1);
+
+      const totalsByDate: Array<{ date: string; totals: Map<string, Decimal> }> = [];
+      for (const date of sortedDates) {
+        const totals = new Map<string, Decimal>();
+        for (const [acctId, series] of seriesByAccount) {
+          let idx = cursors.get(acctId)!;
+          while (idx + 1 < series.points.length && series.points[idx + 1].date <= date) {
+            idx += 1;
+          }
+          cursors.set(acctId, idx);
+          if (idx < 0) continue; // no snapshot yet as of this date
+          const point = series.points[idx];
+          const running = totals.get(series.currency);
+          totals.set(series.currency, running ? running.plus(point.amount) : point.amount);
+        }
+        totalsByDate.push({ date, totals });
+      }
+
+      const result = totalsByDate.flatMap(({ date, totals }) =>
+        [...totals.entries()].map(([currency, total]) => ({
+          date,
+          currency,
+          total: total.toString(),
+        })),
+      );
+      res.status(200).json(result);
+    })().catch(next);
+  };
+
   const getAccount: RequestHandler = (req, res, next) => {
     void (async () => {
       const user = req.authUser!;
@@ -440,6 +535,8 @@ export function createAccountsHandlers(deps: HandlerDeps): { routes: HandlerRout
   return {
     routes: [
       route("get", "/api/v1/accounts", listAccounts),
+      // Must precede `/:account_id` -- see getBalanceHistory's doc comment above.
+      route("get", "/api/v1/accounts/balance-history", getBalanceHistory),
       route("get", "/api/v1/accounts/:account_id", getAccount),
       route("get", "/api/v1/accounts/:account_id/balances", getAccountBalances),
       route("get", "/api/v1/accounts/:account_id/direct-debits", getAccountDirectDebits),

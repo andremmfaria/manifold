@@ -4,11 +4,15 @@ import { useAccounts } from '@/features/accounts/useAccounts'
 import { Skeleton } from '@/components/ui/skeleton'
 
 // Widget-to-endpoint mapping (plan §8 Phase 4, R-b/B-2): Balance by account widget -> per-account
-// balance fan-out (interim until §9 Phase I item 11's aggregate endpoint lands). In practice
-// `/accounts` already returns each account's `current_balance` in one call (see api/accounts.ts
-// `Account`), so no additional per-account requests are needed today — this widget just renders
-// that field. Kept as a thin, swappable widget so wiring in I.11's aggregate endpoint later is a
-// data-source change only, not a UI rewrite.
+// balance fan-out. `/accounts` already returns each account's `current_balance` in one call (see
+// api/accounts.ts `Account`), so no additional per-account requests are needed -- this widget
+// just renders that field.
+//
+// NOT superseded by Phase I.11's balance-history aggregate: this widget shows each account's
+// CURRENT balance (a snapshot list), while I.11's `GET /accounts/balance-history` backs a
+// different, separate feature -- the Overview page's balance-history TREND chart
+// (`features/dashboard/BalanceHistorySection.tsx`), which didn't exist before I.11 at all. The
+// two are unrelated data needs that happen to both read from `Balance` rows.
 
 // Design-brief.md §8: two decimals, currency symbol before the amount, true minus (U+2212).
 function formatBalance(value: number, currency: string | null): string {

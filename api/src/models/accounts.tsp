@@ -49,6 +49,20 @@ model Balance {
   created_at: utcDateTime;
 }
 
+/** Phase I.11 (plan §9 item 11): net-new aggregate resolving the Overview balance-history chart's
+ * Phase 4 open question in favor of a real endpoint (previously: no cross-account aggregate
+ * existed at all, only the per-account `GET /accounts/{id}/balances`). One entry per (date,
+ * currency) pair actually present across the caller's in-scope accounts -- grouped by currency
+ * rather than force-summed across currencies, same rationale as the dashboard summary's
+ * `total_balance` per-currency map. Day-bucketed with forward-fill: each account contributes its
+ * most recent balance AS OF that date (not requiring a snapshot on every single day), and does
+ * not contribute at all before its first known balance. */
+model BalanceHistoryPoint {
+  date: string;
+  currency: string;
+  total: DecimalString;
+}
+
 model PendingTransaction {
   id: string;
   account_id: string;

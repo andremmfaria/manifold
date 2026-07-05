@@ -21,6 +21,17 @@ interface Accounts {
     @query @minValue(1) @maxValue(100) page_size?: int32 = 50
   ): AccountList | AuthErrors | UnprocessableEntityError;
 
+  /** Phase I.11 (plan §9 item 11): cross-account balance-history aggregate. Declared here BEFORE
+   * `getAccount` -- the Node handler registration must match (Express matches route patterns in
+   * registration order; see backend/src/handlers/accounts.ts's getBalanceHistory doc comment). */
+  @get
+  @route("/balance-history")
+  @operationId("getBalanceHistory")
+  getBalanceHistory(
+    @query("from") from_ts?: string,
+    @query("to") to_ts?: string
+  ): BalanceHistoryPoint[] | AuthErrors;
+
   @get
   @route("/{account_id}")
   @operationId("getAccount")

@@ -352,3 +352,129 @@ test("getAccountRecurrenceProfiles: superadmin with no grant gets 404 (out of sc
     await orm.close();
   }
 });
+
+test("getBalanceHistory (Phase I.11): sums same-currency accounts per day with forward-fill", async () => {
+  const orm = await makeOrm();
+  try {
+    const owner = await makeUser(orm, { username: "histowner1", password: "histowner1-pw-1" });
+    const accountA = await seedAccount(orm, owner, { displayName: "Account A" });
+    const accountB = await seedAccount(orm, owner, { displayName: "Account B" });
+    const em = orm.em.fork();
+    await withUserDek(em, owner.id, SECRET_KEY, async (ownerEm) => {
+      // Account A: snapshots on Jan 1 and Jan 3.
+      ownerEm.create(Balance, {
+        account: ownerEm.getReference(Account, accountA.id),
+        current: "100.00",
+        currency: "GBP",
+        recordedAt: new Date("2024-01-01T00:00:00Z"),
+      } as never);
+      ownerEm.create(Balance, {
+        account: ownerEm.getReference(Account, accountA.id),
+        current: "120.00",
+        currency: "GBP",
+        recordedAt: new Date("2024-01-03T00:00:00Z"),
+      } as never);
+      // Account B: single snapshot on Jan 2 -- must forward-fill for Jan 3, and must NOT
+      // contribute at all on Jan 1 (before its first snapshot).
+      ownerEm.create(Balance, {
+        account: ownerEm.getReference(Account, accountB.id),
+        current: "50.00",
+        currency: "GBP",
+        recordedAt: new Date("2024-01-02T00:00:00Z"),
+      } as never);
+      await ownerEm.flush();
+    });
+
+    const app = buildApp(orm);
+    const cookies = await login(app, "histowner1", "histowner1-pw-1");
+    const res = await request(app, {
+      method: "GET",
+      path: "/api/v1/accounts/balance-history?from=2024-01-01&to=2024-01-05",
+      cookies,
+    });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const points = res.body as { date: string; currency: string; total: string }[];
+    const byDate = Object.fromEntries(points.map((p) => [p.date, p]));
+
+    // Jan 1: only account A has a snapshot (100) -- B hasn't started yet.
+    assert.equal(byDate["2024-01-01"]?.total, "100");
+    // Jan 2: A forward-filled at 100, B starts at 50 -> 150.
+    assert.equal(byDate["2024-01-02"]?.total, "150");
+    // Jan 3: A updates to 120, B forward-filled at 50 -> 170.
+    assert.equal(byDate["2024-01-03"]?.total, "170");
+    // No snapshot changes past Jan 3 in this fixture -- no Jan 4/5 entries (only dates with an
+    // actual underlying snapshot are emitted, not every calendar day in the range).
+    assert.equal(byDate["2024-01-04"], undefined);
+    for (const p of points) assert.equal(p.currency, "GBP");
+  } finally {
+    await orm.close();
+  }
+});
+
+test("getBalanceHistory (Phase I.11): multi-currency accounts are grouped separately, not summed together", async () => {
+  const orm = await makeOrm();
+  try {
+    const owner = await makeUser(orm, { username: "histowner2", password: "histowner2-pw-1" });
+    const gbpAccount = await seedAccount(orm, owner, { displayName: "GBP account" });
+    const usdAccount = await seedAccount(orm, owner, { displayName: "USD account" });
+    const em = orm.em.fork();
+    await withUserDek(em, owner.id, SECRET_KEY, async (ownerEm) => {
+      ownerEm.create(Balance, {
+        account: ownerEm.getReference(Account, gbpAccount.id),
+        current: "100.00",
+        currency: "GBP",
+        recordedAt: new Date("2024-02-01T00:00:00Z"),
+      } as never);
+      ownerEm.create(Balance, {
+        account: ownerEm.getReference(Account, usdAccount.id),
+        current: "200.00",
+        currency: "USD",
+        recordedAt: new Date("2024-02-01T00:00:00Z"),
+      } as never);
+      await ownerEm.flush();
+    });
+    // The account's own `currency` field defaults to "GBP" in seedAccount -- override the USD
+    // account's currency to match its balance rows (production data would always agree; this
+    // fixture just needs the two to be consistent for the aggregate's per-currency grouping to
+    // mean anything).
+    await withUserDek(orm.em.fork(), owner.id, SECRET_KEY, async (ownerEm) => {
+      const acct = await ownerEm.findOneOrFail(Account, { id: usdAccount.id } as never);
+      acct.currency = "USD";
+      await ownerEm.flush();
+    });
+
+    const app = buildApp(orm);
+    const cookies = await login(app, "histowner2", "histowner2-pw-1");
+    const res = await request(app, {
+      method: "GET",
+      path: "/api/v1/accounts/balance-history?from=2024-02-01&to=2024-02-01",
+      cookies,
+    });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const points = res.body as { date: string; currency: string; total: string }[];
+    assert.equal(points.length, 2);
+    const byCurrency = Object.fromEntries(points.map((p) => [p.currency, p.total]));
+    assert.equal(byCurrency.GBP, "100");
+    assert.equal(byCurrency.USD, "200");
+  } finally {
+    await orm.close();
+  }
+});
+
+test("getBalanceHistory (Phase I.11): a superadmin with no own accounts and no grants gets an empty series (404-free, not a financial-data 403)", async () => {
+  const orm = await makeOrm();
+  try {
+    await makeUser(orm, { username: "histadmin", password: "histadmin-pw-1", isSuperadmin: true });
+    const app = buildApp(orm);
+    const cookies = await login(app, "histadmin", "histadmin-pw-1");
+    const res = await request(app, {
+      method: "GET",
+      path: "/api/v1/accounts/balance-history",
+      cookies,
+    });
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body, []);
+  } finally {
+    await orm.close();
+  }
+});
