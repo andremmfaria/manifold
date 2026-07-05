@@ -1,0 +1,59 @@
+{
+  "name": "@manifold/backend-node",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "manifold": "dist/cli/index.js",
+    "manifold-tasker": "dist/jobs/tasker.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.check.json",
+    "generate": "openapi-typescript ../api/dist/openapi.json -o src/generated/api-types.d.ts",
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/server.js",
+    "tasker": "tsx src/jobs/tasker.ts",
+    "cli": "tsx src/cli/index.ts",
+    "test": "node --import tsx --test test/crypto-parity/*.test.ts test/schema/*.test.ts test/domain/*.test.ts test/middleware/*.test.ts test/handlers/*.test.ts test/providers/*.test.ts test/notifiers/*.test.ts test/email/*.test.ts test/jobs/*.test.ts test/startup/*.test.ts test/cli/*.test.ts",
+    "test:crypto-parity": "node --import tsx --test test/crypto-parity/*.test.ts",
+    "test:schema": "node --import tsx --test test/schema/*.test.ts",
+    "test:domain": "node --import tsx --test test/domain/*.test.ts",
+    "test:middleware": "node --import tsx --test test/middleware/*.test.ts",
+    "test:handlers": "node --import tsx --test test/handlers/*.test.ts",
+    "test:providers": "node --import tsx --test test/providers/*.test.ts",
+    "test:notifiers": "node --import tsx --test test/notifiers/*.test.ts",
+    "test:email": "node --import tsx --test test/email/*.test.ts",
+    "test:jobs": "node --import tsx --test test/jobs/*.test.ts",
+    "test:startup": "node --import tsx --test test/startup/*.test.ts",
+    "test:cli": "node --import tsx --test test/cli/*.test.ts",
+    "schema-diff": "tsx scripts/schema-diff.ts"
+  },
+  "dependencies": {
+    "@aws-sdk/client-ses": "3.1079.0",
+    "@manifold/api": "*",
+    "@mikro-orm/core": "7.1.5",
+    "@mikro-orm/decorators": "7.1.5",
+    "@mikro-orm/mariadb": "7.1.5",
+    "@mikro-orm/postgresql": "7.1.5",
+    "@mikro-orm/sqlite": "7.1.5",
+    "argon2": "0.44.0",
+    "bullmq": "5.79.2",
+    "commander": "15.0.0",
+    "decimal.js": "10.6.0",
+    "express": "^5.2.1",
+    "express-openapi-validator": "^5.6.2",
+    "ioredis": "5.11.1",
+    "jose": "6.2.3",
+    "nodemailer": "9.0.3",
+    "reflect-metadata": "0.2.2"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.1.0",
+    "@types/nodemailer": "8.0.1",
+    "openapi-typescript": "7.13.0",
+    "tsx": "^4.23.0",
+    "typescript": "^5.6.3"
+  }
+}
