@@ -236,3 +236,13 @@ sketch
 api/dist/
 **/generated/
 .turbo/
+
+### Manifold v0 monorepo (M0 scaffold) ###
+node_modules/
+dist/
+.env
+secrets/
+!secrets/.gitkeep
+backend/drizzle/migrations/**/*.snapshot
+backend/.data/
+*.tsbuildinfo

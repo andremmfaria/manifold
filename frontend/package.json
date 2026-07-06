@@ -1,0 +1,14 @@
+{
+  "name": "@manifold/frontend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Manifold React/Vite SPA",
+  "type": "module",
+  "scripts": {
+    "build": "echo 'M5 will populate this build step'",
+    "dev": "echo 'M5 will populate this dev script'",
+    "lint": "eslint .",
+    "typecheck": "echo 'no TS sources yet'",
+    "test": "echo 'no tests yet' && exit 0"
+  }
+}

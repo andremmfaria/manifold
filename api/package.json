@@ -1,0 +1,22 @@
+{
+  "name": "@manifold/api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "TypeSpec-first API contract — sole source of Manifold's wire types",
+  "type": "module",
+  "main": "dist/client.js",
+  "types": "dist/client.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/client.d.ts",
+      "default": "./dist/client.js"
+    },
+    "./openapi.json": "./dist/openapi.json"
+  },
+  "scripts": {
+    "build": "echo 'M1 will populate this build step'",
+    "lint": "eslint .",
+    "typecheck": "echo 'no TS sources yet'",
+    "test": "echo 'no tests yet' && exit 0"
+  }
+}

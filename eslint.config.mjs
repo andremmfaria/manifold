@@ -1,0 +1,66 @@
+// @ts-check
+import js from "@eslint/js";
+import tseslint from "typescript-eslint";
+
+/**
+ * Shared flat ESLint config for api/, backend/, frontend/.
+ *
+ * Two project-specific rules encode binding architectural constraints from
+ * the v0 plan, not general style preference:
+ *  - no hand-written `*Request`/`*Response` interfaces in backend/src or
+ *    frontend/src (the TypeSpec-generated client is the only source of wire
+ *    types).
+ *  - no `dangerouslySetInnerHTML` anywhere (json_import/TrueLayer payloads
+ *    are untrusted third-party content rendered into the SPA).
+ */
+export default tseslint.config(
+  {
+    ignores: [
+      "**/dist/**",
+      "**/.turbo/**",
+      "**/node_modules/**",
+      "**/coverage/**",
+      "backend/drizzle/migrations/**",
+      "api/dist/**",
+    ],
+  },
+  js.configs.recommended,
+  ...tseslint.configs.recommended,
+  {
+    rules: {
+      "@typescript-eslint/no-unused-vars": [
+        "error",
+        { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
+      ],
+    },
+  },
+  {
+    files: ["backend/src/**/*.{ts,tsx}", "frontend/src/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "TSInterfaceDeclaration[id.name=/^.*(Request|Response)$/]",
+          message:
+            "Hand-written *Request/*Response interfaces are forbidden — import wire types from the generated @manifold/api client instead.",
+        },
+      ],
+    },
+  },
+  {
+    files: ["frontend/src/**/*.{ts,tsx}"],
+    rules: {
+      "react/no-danger": "off",
+      "no-restricted-properties": [
+        "error",
+        {
+          object: "*",
+          property: "dangerouslySetInnerHTML",
+          message:
+            "dangerouslySetInnerHTML is forbidden — untrusted provider/import content must render through React's default escaping.",
+        },
+      ],
+    },
+  },
+);

@@ -1,0 +1,14 @@
+## Local development helper stack — Redis only.
+## `api`/`web` images don't exist yet at Milestone 0; they're added to the
+## full docker-compose.yml in Milestone 9. Until then, run backend/frontend
+## directly via `npm run dev` and use this file just for Redis.
+services:
+  redis:
+    image: redis:7
+    ports:
+      - "6379:6379"
+    volumes:
+      - manifold-redis-dev-data:/data
+
+volumes:
+  manifold-redis-dev-data:

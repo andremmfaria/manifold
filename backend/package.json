@@ -1,0 +1,17 @@
+{
+  "name": "@manifold/backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Manifold API server, sync workers, and Drizzle schema",
+  "type": "module",
+  "scripts": {
+    "build": "echo 'M1+ will populate this build step'",
+    "dev": "echo 'M3+ will populate this dev script'",
+    "lint": "eslint .",
+    "typecheck": "echo 'no TS sources yet'",
+    "test": "echo 'no tests yet' && exit 0",
+    "db:generate": "echo 'M1 will populate this script'",
+    "db:migrate": "echo 'M1 will populate this script'",
+    "db:verify-dialects": "echo 'M1 will populate this script'"
+  }
+}
