@@ -35,6 +35,18 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      REDIS_URL: redis://localhost:6379
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -44,3 +56,22 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run test
+
+  # Milestone 1: cross-dialect schema gate. Runs on every push/PR (path-filtering
+  # to backend/drizzle/** was considered per the plan's cost-mitigation note,
+  # but a hand-rolled GH Actions path condition is easy to get subtly wrong
+  # and silently never run; always-running is the safe default — flakiness is
+  # fixed via healthchecks/retries in verify-dialects.ts itself, never bypassed
+  # by skipping the gate, per the plan's explicit directive). Docker is
+  # preinstalled on GitHub-hosted ubuntu runners; the gate brings up and tears
+  # down its own ephemeral postgres/mariadb containers.
+  schema-cross-dialect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run db:verify-dialects

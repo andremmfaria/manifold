@@ -34,14 +34,7 @@ export async function insertConnection(
   });
 }
 
-export async function getConnectionById(
-  db: AppDb,
-  dek: Buffer,
-  id: string,
-): Promise<ConnectionPlaintext | undefined> {
-  const rows = await db.select().from(connection).where(eq(connection.id, id));
-  const row = rows[0] as Record<string, unknown> | undefined;
-  if (!row) return undefined;
+function rowToPlaintext(row: Record<string, unknown>, dek: Buffer): ConnectionPlaintext {
   return {
     id: row.id as string,
     user_id: row.user_id as string,
@@ -55,4 +48,48 @@ export async function getConnectionById(
     created_at: row.created_at as string,
     last_sync_at: (row.last_sync_at as string | null) ?? null,
   };
+}
+
+export async function getConnectionById(
+  db: AppDb,
+  dek: Buffer,
+  id: string,
+): Promise<ConnectionPlaintext | undefined> {
+  const rows = await db.select().from(connection).where(eq(connection.id, id));
+  const row = rows[0] as Record<string, unknown> | undefined;
+  return row ? rowToPlaintext(row, dek) : undefined;
+}
+
+/** No DEK needed — `user_id` is a plaintext column. Lets the sync job resolve
+ * the owner's DEK *before* it needs to decrypt `credentials_ciphertext`. */
+export async function getConnectionOwnerId(db: AppDb, id: string): Promise<string | undefined> {
+  const rows = await db
+    .select({ user_id: connection.user_id })
+    .from(connection)
+    .where(eq(connection.id, id));
+  return (rows[0] as { user_id: string } | undefined)?.user_id;
+}
+
+export async function listConnectionsByUser(
+  db: AppDb,
+  dek: Buffer,
+  userId: string,
+): Promise<ConnectionPlaintext[]> {
+  const rows = await db.select().from(connection).where(eq(connection.user_id, userId));
+  return (rows as Record<string, unknown>[]).map((row) => rowToPlaintext(row, dek));
+}
+
+export async function deleteConnection(db: AppDb, id: string): Promise<void> {
+  await db.delete(connection).where(eq(connection.id, id));
+}
+
+export async function updateConnectionAfterSync(
+  db: AppDb,
+  id: string,
+  fields: { last_sync_at: string; status: ConnectionPlaintext["status"] },
+): Promise<void> {
+  await db
+    .update(connection)
+    .set({ last_sync_at: fields.last_sync_at, status: fields.status })
+    .where(eq(connection.id, id));
 }
