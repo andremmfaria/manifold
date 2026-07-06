@@ -97,6 +97,9 @@ export const tableSpecs: TableSpec[] = [
         type: "text",
         enumValues: ["connected", "reauth_required", "error", "disconnected"],
       },
+      // User-controlled visibility (Milestone 6 "/accounts/{id} PATCH
+      // rename/hide") — never affects sync or data retention.
+      { name: "hidden", type: "boolean", default: false },
       { name: "created_at", type: "timestamp" },
     ],
     indexes: [{ name: "account_user_id_idx", columns: ["user_id"] }],

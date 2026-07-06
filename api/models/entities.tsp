@@ -66,6 +66,8 @@ model Account {
   type: AccountType;
   currency: CurrencyCode;
   status: ConnectionStatus;
+  /** User-controlled visibility (Settings §9 "rename/hide") — never affects sync or data retention. */
+  hidden: boolean;
   created_at: utcDateTime;
 }
 
@@ -110,6 +112,9 @@ model TransactionDetail extends Transaction {
 model InstanceSettingsPublic {
   instance_name: string;
   has_admin: boolean;
+  /** Drives the client-side idle-warning modal — safe to expose pre-auth
+   * (system-design.md §6); not a secret, just a UX timing value. */
+  session_idle_timeout_minutes: int32;
 }
 
 model PasswordPolicy {

@@ -89,6 +89,7 @@ export const fixtures = {
     type: "current",
     currency: "GBP",
     status: "connected",
+    hidden: true,
     created_at: ISO_TIMESTAMP,
   },
   provider_account_link: {

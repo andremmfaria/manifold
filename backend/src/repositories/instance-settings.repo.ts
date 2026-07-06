@@ -117,6 +117,33 @@ export async function updateInstanceSettingsFields(
   await db.update(instanceSettings).set(set).where(eq(instanceSettings.id, SINGLETON_ID));
 }
 
+/**
+ * Merges a single provider's credentials into the encrypted
+ * `provider_credentials` blob (system-design.md §8 — instance-level, never
+ * plain application config). Never returns the credentials themselves —
+ * callers map to `ProviderConfigStatus { provider, configured }` only.
+ */
+export async function updateProviderCredentials(
+  db: AppDb,
+  dek: Buffer,
+  patch: { provider: keyof ProviderCredentials; client_id?: string; client_secret?: string },
+): Promise<void> {
+  const current = await getInstanceSettings(db, dek);
+  const existing = current?.provider_credentials ?? {};
+  const existingForProvider = existing[patch.provider] ?? { client_id: "", client_secret: "" };
+  const merged: ProviderCredentials = {
+    ...existing,
+    [patch.provider]: {
+      client_id: patch.client_id ?? existingForProvider.client_id,
+      client_secret: patch.client_secret ?? existingForProvider.client_secret,
+    },
+  };
+  await db
+    .update(instanceSettings)
+    .set({ provider_credentials_ciphertext: encryptField(dek, JSON.stringify(merged)) })
+    .where(eq(instanceSettings.id, SINGLETON_ID));
+}
+
 export async function getInstanceSettings(
   db: AppDb,
   dek: Buffer | null,

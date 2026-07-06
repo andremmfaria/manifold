@@ -5,6 +5,7 @@ namespace Manifold;
 
 model UpdateAccountRequest {
   name?: string;
+  hidden?: boolean;
 }
 
 @route("/accounts")

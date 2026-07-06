@@ -15,6 +15,13 @@
       "when": 1783375152863,
       "tag": "0001_productive_mister_sinister",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1783380362931,
+      "tag": "0002_robust_satana",
+      "breakpoints": true
     }
   ]
 }

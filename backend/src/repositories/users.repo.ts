@@ -69,6 +69,11 @@ export async function getUserByEmail(db: AppDb, email: string): Promise<UserRow 
   return row ? rowFromRecord(row) : undefined;
 }
 
+export async function listAllUsers(db: AppDb): Promise<UserRow[]> {
+  const rows = await db.select().from(user);
+  return (rows as Record<string, unknown>[]).map(rowFromRecord);
+}
+
 export async function countUsers(db: AppDb): Promise<number> {
   const rows = await db.select().from(user);
   return rows.length;
