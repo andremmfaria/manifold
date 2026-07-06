@@ -248,3 +248,8 @@ backend/.data/
 *.tsbuildinfo
 api/tsp-output/
 api/src/wire-types.ts
+frontend/src/routeTree.gen.ts
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/

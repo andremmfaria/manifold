@@ -5,8 +5,9 @@
   "description": "Manifold API server, sync workers, and Drizzle schema",
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "dev": "echo 'M3+ will populate this dev script'",
+    "build": "tsc -p tsconfig.json && mkdir -p dist/drizzle/migrations && cp -r drizzle/migrations/. dist/drizzle/migrations/",
+    "dev": "tsx watch src/server.ts",
+    "start": "node dist/src/server.js",
     "lint": "eslint --no-error-on-unmatched-pattern .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",

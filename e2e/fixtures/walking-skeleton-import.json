@@ -1,0 +1,29 @@
+{
+  "accounts": [
+    { "external_id": "acc-current-1", "name": "Everyday Current", "type": "current", "currency": "GBP" }
+  ],
+  "transactions": [
+    {
+      "external_id": "e2e-tx-1",
+      "account_external_id": "acc-current-1",
+      "posted_at": "2026-07-01T09:00:00.000Z",
+      "merchant": "Tesco Stores 3847",
+      "description": "Weekly groceries",
+      "amount": -54.21,
+      "currency": "GBP",
+      "category": "groceries",
+      "status": "SETTLED"
+    },
+    {
+      "external_id": "e2e-tx-2",
+      "account_external_id": "acc-current-1",
+      "posted_at": "2026-07-02T09:00:00.000Z",
+      "merchant": "Acme Employer Ltd",
+      "description": "Monthly salary",
+      "amount": 3200,
+      "currency": "GBP",
+      "category": "income",
+      "status": "SETTLED"
+    }
+  ]
+}

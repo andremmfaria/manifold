@@ -2,6 +2,7 @@
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 import globals from "globals";
+import reactHooks from "eslint-plugin-react-hooks";
 
 /**
  * Shared flat ESLint config for api/, backend/, frontend/.
@@ -71,8 +72,16 @@ export default tseslint.config(
   },
   {
     files: ["frontend/src/**/*.{ts,tsx}"],
+    plugins: { "react-hooks": reactHooks },
     rules: {
-      "react/no-danger": "off",
+      // Only the two long-established hooks rules — eslint-plugin-react-hooks
+      // v6's "recommended" preset bundles the full React Compiler-readiness
+      // rule set (purity/set-state-in-effect/incompatible-library/etc.),
+      // which is tuned for projects adopting the compiler. This project
+      // doesn't (no babel-plugin-react-compiler), so those rules would just
+      // flag idiomatic, correct code (e.g. TanStack Table/Router's own hooks).
+      "react-hooks/rules-of-hooks": "error",
+      "react-hooks/exhaustive-deps": "warn",
       "no-restricted-properties": [
         "error",
         {
