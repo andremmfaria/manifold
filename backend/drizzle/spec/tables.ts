@@ -164,6 +164,12 @@ export const tableSpecs: TableSpec[] = [
       { name: "password_policy_json", type: "text" },
       { name: "provider_credentials_ciphertext", type: "text", nullable: true },
       { name: "bootstrapped_at", type: "timestamp", nullable: true },
+      // Instance-wide system DEK (mirrors User.dek_ciphertext/dek_wrap_version,
+      // Assumption 8) — provider_credentials is instance-level, not per-user,
+      // but §8 still requires it "never stored in plain application config."
+      // Generated once at bootstrap, wrapped via the same KeyProvider.
+      { name: "dek_ciphertext", type: "text", nullable: true },
+      { name: "dek_wrap_version", type: "integer", nullable: true },
     ],
   },
 ];

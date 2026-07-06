@@ -80,4 +80,25 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // Milestone 2, task 7: route handlers must never read/write the
+    // *_ciphertext columns directly — every encrypt/decrypt happens inside
+    // backend/src/repositories/**, which is the only code allowed to import
+    // the raw dialect schema modules.
+    files: ["backend/src/routes/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["**/drizzle/schema.*", "**/drizzle/spec/*"],
+              message:
+                "Routes must not import the raw Drizzle schema directly — go through backend/src/repositories/** instead.",
+            },
+          ],
+        },
+      ],
+    },
+  },
 );

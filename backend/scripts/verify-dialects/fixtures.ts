@@ -128,6 +128,8 @@ export const fixtures = {
     password_policy_json: JSON.stringify({ min_length: 12 }),
     provider_credentials_ciphertext: null as string | null,
     bootstrapped_at: null as string | null,
+    dek_ciphertext: LONG_CIPHERTEXT,
+    dek_wrap_version: MAX_I32,
   },
 };
 
