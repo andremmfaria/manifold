@@ -5,7 +5,7 @@
 import createClient from "openapi-fetch";
 import type { paths } from "./wire-types.js";
 
-export type { paths } from "./wire-types.js";
+export type { paths, components, operations } from "./wire-types.js";
 
 export function createManifoldClient(baseUrl: string) {
   return createClient<paths>({ baseUrl });

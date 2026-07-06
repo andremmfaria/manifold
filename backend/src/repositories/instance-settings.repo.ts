@@ -1,5 +1,5 @@
-import { eq } from "drizzle-orm";
-import type { SqliteDb } from "../db/sqlite-client.js";
+import { and, eq, isNull } from "drizzle-orm";
+import type { AppDb } from "../db/index.js";
 import { instanceSettings } from "../../drizzle/schema.sqlite.js";
 import { decryptField, encryptField } from "../crypto/field-encryption.js";
 
@@ -21,7 +21,7 @@ export interface InstanceSettingsRow {
 }
 
 export async function insertInstanceSettings(
-  db: SqliteDb,
+  db: AppDb,
   row: Omit<InstanceSettingsRow, "provider_credentials"> & {
     provider_credentials: ProviderCredentials | null;
     dek: Buffer | null;
@@ -42,8 +42,83 @@ export async function insertInstanceSettings(
   });
 }
 
+/**
+ * Idempotently creates the singleton row (id='singleton', not yet
+ * bootstrapped) if it doesn't already exist — called once at server
+ * startup, before any request is served.
+ */
+export async function ensureInstanceSettingsRow(db: AppDb): Promise<void> {
+  const existing = await db
+    .select({ id: instanceSettings.id })
+    .from(instanceSettings)
+    .where(eq(instanceSettings.id, SINGLETON_ID));
+  if (existing.length > 0) return;
+
+  await db.insert(instanceSettings).values({
+    id: SINGLETON_ID,
+    instance_name: "Manifold",
+    session_idle_timeout_minutes: 30,
+    password_policy_json: JSON.stringify({
+      min_length: 12,
+      require_uppercase: true,
+      require_number: true,
+      require_symbol: false,
+    }),
+    provider_credentials_ciphertext: null,
+    bootstrapped_at: null,
+    dek_ciphertext: null,
+    dek_wrap_version: null,
+  });
+}
+
+/**
+ * Atomic conditional claim on the bootstrap gate (Milestone 3, plan Risk
+ * "Bootstrap race condition"): `UPDATE ... WHERE bootstrapped_at IS NULL`,
+ * checked by affected-row-count — never a check-then-insert race. Returns
+ * `true` iff *this* call is the one that won the race.
+ */
+export async function tryClaimBootstrap(
+  db: AppDb,
+  bootstrappedAt: string,
+  dek: { dekCiphertext: string; dekWrapVersion: number },
+): Promise<boolean> {
+  const result = (await db
+    .update(instanceSettings)
+    .set({
+      bootstrapped_at: bootstrappedAt,
+      dek_ciphertext: dek.dekCiphertext,
+      dek_wrap_version: dek.dekWrapVersion,
+    })
+    .where(
+      and(eq(instanceSettings.id, SINGLETON_ID), isNull(instanceSettings.bootstrapped_at)),
+    )) as {
+    changes: number;
+  };
+  return result.changes === 1;
+}
+
+export async function updateInstanceSettingsFields(
+  db: AppDb,
+  patch: {
+    instance_name?: string;
+    session_idle_timeout_minutes?: number;
+    password_policy?: unknown;
+  },
+): Promise<void> {
+  const set: Record<string, unknown> = {};
+  if (patch.instance_name !== undefined) set.instance_name = patch.instance_name;
+  if (patch.session_idle_timeout_minutes !== undefined) {
+    set.session_idle_timeout_minutes = patch.session_idle_timeout_minutes;
+  }
+  if (patch.password_policy !== undefined) {
+    set.password_policy_json = JSON.stringify(patch.password_policy);
+  }
+  if (Object.keys(set).length === 0) return;
+  await db.update(instanceSettings).set(set).where(eq(instanceSettings.id, SINGLETON_ID));
+}
+
 export async function getInstanceSettings(
-  db: SqliteDb,
+  db: AppDb,
   dek: Buffer | null,
 ): Promise<InstanceSettingsRow | undefined> {
   const rows = await db

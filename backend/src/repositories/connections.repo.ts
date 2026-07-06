@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import type { SqliteDb } from "../db/sqlite-client.js";
+import type { AppDb } from "../db/index.js";
 import { connection } from "../../drizzle/schema.sqlite.js";
 import { decryptField, encryptField } from "../crypto/field-encryption.js";
 
@@ -17,7 +17,7 @@ export interface ConnectionPlaintext {
 }
 
 export async function insertConnection(
-  db: SqliteDb,
+  db: AppDb,
   dek: Buffer,
   conn: ConnectionPlaintext,
 ): Promise<void> {
@@ -35,7 +35,7 @@ export async function insertConnection(
 }
 
 export async function getConnectionById(
-  db: SqliteDb,
+  db: AppDb,
   dek: Buffer,
   id: string,
 ): Promise<ConnectionPlaintext | undefined> {

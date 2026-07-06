@@ -57,8 +57,12 @@ export default tseslint.config(
       "no-restricted-syntax": [
         "error",
         {
+          // Excludes interfaces nested inside a `declare module "..."` block
+          // (e.g. Fastify's own FastifyRequest/FastifyInstance augmentation)
+          // — those are extending a third-party library's own type, not
+          // declaring a hand-rolled wire-type DTO.
           selector:
-            "TSInterfaceDeclaration[id.name=/^.*(Request|Response)$/]",
+            "TSInterfaceDeclaration[id.name=/^.*(Request|Response)$/]:not(TSModuleDeclaration TSInterfaceDeclaration)",
           message:
             "Hand-written *Request/*Response interfaces are forbidden — import wire types from the generated @manifold/api client instead.",
         },

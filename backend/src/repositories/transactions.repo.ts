@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import type { SqliteDb } from "../db/sqlite-client.js";
+import type { AppDb } from "../db/index.js";
 import { transaction } from "../../drizzle/schema.sqlite.js";
 import { decryptField, encryptField } from "../crypto/field-encryption.js";
 
@@ -25,7 +25,7 @@ export interface TransactionPlaintext {
 }
 
 export async function insertTransaction(
-  db: SqliteDb,
+  db: AppDb,
   dek: Buffer,
   tx: TransactionPlaintext,
 ): Promise<void> {
@@ -46,7 +46,7 @@ export async function insertTransaction(
 }
 
 export async function getTransactionById(
-  db: SqliteDb,
+  db: AppDb,
   dek: Buffer,
   id: string,
 ): Promise<TransactionPlaintext | undefined> {
@@ -75,7 +75,7 @@ export async function getTransactionById(
 
 /** Raw-row accessor for tests only — asserts ciphertext columns never hold plaintext. */
 export async function getRawTransactionRowForTest(
-  db: SqliteDb,
+  db: AppDb,
   id: string,
 ): Promise<Record<string, unknown> | undefined> {
   const rows = await db.select().from(transaction).where(eq(transaction.id, id));

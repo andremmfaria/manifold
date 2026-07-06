@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import type { SqliteDb } from "../db/sqlite-client.js";
+import type { AppDb } from "../db/index.js";
 import { balanceSnapshot } from "../../drizzle/schema.sqlite.js";
 import { decryptField, encryptField } from "../crypto/field-encryption.js";
 
@@ -13,7 +13,7 @@ export interface BalanceSnapshotPlaintext {
 }
 
 export async function insertBalanceSnapshot(
-  db: SqliteDb,
+  db: AppDb,
   dek: Buffer,
   snapshot: BalanceSnapshotPlaintext,
 ): Promise<void> {
@@ -28,7 +28,7 @@ export async function insertBalanceSnapshot(
 }
 
 export async function getBalanceSnapshotsByAccount(
-  db: SqliteDb,
+  db: AppDb,
   dek: Buffer,
   accountId: string,
 ): Promise<BalanceSnapshotPlaintext[]> {
