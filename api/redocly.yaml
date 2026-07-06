@@ -1,0 +1,7 @@
+# Structural validity only. The `recommended` ruleset's style opinions
+# (mandatory per-operation summaries, "unused component" warnings for
+# models referenced only via discriminated unions, etc.) aren't part of
+# the v0 acceptance bar — this contract is machine-generated from
+# TypeSpec, not hand-authored prose documentation.
+extends:
+  - minimal

@@ -5,13 +5,27 @@
   "description": "Manifold API server, sync workers, and Drizzle schema",
   "type": "module",
   "scripts": {
-    "build": "echo 'M1+ will populate this build step'",
+    "build": "tsc -p tsconfig.json",
     "dev": "echo 'M3+ will populate this dev script'",
-    "lint": "eslint .",
-    "typecheck": "echo 'no TS sources yet'",
-    "test": "echo 'no tests yet' && exit 0",
-    "db:generate": "echo 'M1 will populate this script'",
-    "db:migrate": "echo 'M1 will populate this script'",
-    "db:verify-dialects": "echo 'M1 will populate this script'"
+    "lint": "eslint --no-error-on-unmatched-pattern .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "db:generate": "drizzle-kit generate --config=drizzle.config.sqlite.ts && drizzle-kit generate --config=drizzle.config.pg.ts && drizzle-kit generate --config=drizzle.config.mysql.ts",
+    "db:migrate": "echo 'M3+ will wire the startup migration runner'",
+    "db:verify-dialects": "tsx scripts/verify-dialects.ts"
+  },
+  "dependencies": {
+    "better-sqlite3": "^12.11.1",
+    "drizzle-orm": "^0.45.2",
+    "mysql2": "^3.22.5",
+    "pg": "^8.22.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^26.1.0",
+    "@types/pg": "^8.20.0",
+    "drizzle-kit": "^0.31.10",
+    "tsx": "^4.23.0",
+    "vitest": "^4.1.10"
   }
 }

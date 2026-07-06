@@ -1,0 +1,36 @@
+## Ephemeral Postgres + MariaDB targets for the cross-dialect verification gate
+## (backend/scripts/verify-dialects.ts). Brought up/torn down entirely within
+## `npm run db:verify-dialects` — not part of normal dev/prod compose.
+services:
+  postgres-test:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: manifold
+      POSTGRES_PASSWORD: manifold
+      POSTGRES_DB: manifold_verify
+    ports:
+      - "55432:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U manifold"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  mariadb-test:
+    image: mariadb:11
+    environment:
+      MARIADB_USER: manifold
+      MARIADB_PASSWORD: manifold
+      MARIADB_DATABASE: manifold_verify
+      MARIADB_ROOT_PASSWORD: manifold_root
+    ports:
+      - "53306:3306"
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

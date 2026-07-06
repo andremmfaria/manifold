@@ -1,6 +1,7 @@
 // @ts-check
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";
+import globals from "globals";
 
 /**
  * Shared flat ESLint config for api/, backend/, frontend/.
@@ -22,10 +23,26 @@ export default tseslint.config(
       "**/coverage/**",
       "backend/drizzle/migrations/**",
       "api/dist/**",
+      "api/tsp-output/**",
     ],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
+  {
+    // api/ and backend/ are Node-executed (server, scripts, drizzle config);
+    // frontend/ is browser-executed. Both get their runtime globals so
+    // `console`/`process`/`window`/etc. aren't flagged as undefined.
+    files: ["api/**/*.{ts,tsx,mjs,cjs,js}", "backend/**/*.{ts,tsx,mjs,cjs,js}"],
+    languageOptions: { globals: globals.node },
+  },
+  {
+    files: ["frontend/**/*.{ts,tsx,mjs,cjs,js}"],
+    languageOptions: { globals: globals.browser },
+  },
+  {
+    files: ["*.mjs", "*.cjs"],
+    languageOptions: { globals: globals.node },
+  },
   {
     rules: {
       "@typescript-eslint/no-unused-vars": [

@@ -14,9 +14,28 @@
     "./openapi.json": "./dist/openapi.json"
   },
   "scripts": {
-    "build": "echo 'M1 will populate this build step'",
-    "lint": "eslint .",
-    "typecheck": "echo 'no TS sources yet'",
+    "clean": "rm -rf dist tsp-output",
+    "compile:tsp": "tsp compile .",
+    "generate:types": "openapi-typescript tsp-output/openapi.json -o src/wire-types.ts",
+    "compile:ts": "tsc -p tsconfig.json",
+    "copy:openapi": "mkdir -p dist && cp tsp-output/openapi.json dist/openapi.json",
+    "check:routes": "node scripts/check-routes.mjs",
+    "lint:openapi": "redocly lint dist/openapi.json",
+    "build": "npm run clean && npm run compile:tsp && npm run check:routes && npm run generate:types && npm run compile:ts && npm run copy:openapi && npm run lint:openapi",
+    "lint": "eslint --no-error-on-unmatched-pattern .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "echo 'no tests yet' && exit 0"
+  },
+  "dependencies": {
+    "@typespec/compiler": "^1.13.0",
+    "@typespec/http": "^1.13.0",
+    "@typespec/openapi": "^1.13.0",
+    "@typespec/openapi3": "^1.13.0",
+    "@typespec/rest": "^0.83.0",
+    "openapi-fetch": "^0.17.0"
+  },
+  "devDependencies": {
+    "@redocly/cli": "^2.37.0",
+    "openapi-typescript": "^7.13.0"
   }
 }

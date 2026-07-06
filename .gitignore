@@ -246,3 +246,5 @@ secrets/
 backend/drizzle/migrations/**/*.snapshot
 backend/.data/
 *.tsbuildinfo
+api/tsp-output/
+api/src/wire-types.ts

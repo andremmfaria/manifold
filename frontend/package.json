@@ -7,7 +7,7 @@
   "scripts": {
     "build": "echo 'M5 will populate this build step'",
     "dev": "echo 'M5 will populate this dev script'",
-    "lint": "eslint .",
+    "lint": "eslint --no-error-on-unmatched-pattern .",
     "typecheck": "echo 'no TS sources yet'",
     "test": "echo 'no tests yet' && exit 0"
   }
