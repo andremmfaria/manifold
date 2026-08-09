@@ -1,7 +1,7 @@
 # Manifold — System Design (v1)
 
 **Status:** First draft — architecture reference for the from-scratch rebuild
-**Date:** 2026-07-05
+**Date:** 2026-07-05 (revised 2026-07-06: §13 open questions resolved into §5–§9)
 **Sources:** `docs/design/design-brief.md`, `docs/design/Manifold.dc.html`, `docs/design/Login.dc.html`, plus the binding authorization, encryption, auth, phasing, and infrastructure decisions listed below.
 
 This document is the canonical architecture reference for rebuilding Manifold. It supersedes any prior implementation. Every feature area below is tagged with the rollout phase (§2) it ships in, so a reader can tell what any given phase excludes.
@@ -89,8 +89,8 @@ The rebuild ships in four phases. Each phase is independently usable; nothing in
 ### v3 — consolidation & breadth
 
 - Account merging UI + merge suggestions (duplicate-account detection, canonical-account consolidation).
-- Additional providers (Plaid, GoCardless/Nordigen) onboarded through the provider registry established in v0.
-- Multi-currency conversion display (live FX-rate-backed, replacing the absence of cross-currency totals in earlier phases).
+- Additional providers (Plaid, Enable Banking) onboarded through the provider registry established in v0. Enable Banking's restricted mode (own-accounts-only, pre-contract) is the likely path for self-hosters but is unverified; needs a spike before v3 commits to it.
+- Multi-currency conversion display (daily ECB-rate-backed, §9 — replacing the absence of cross-currency totals in earlier phases).
 
 ---
 
@@ -98,44 +98,41 @@ The rebuild ships in four phases. Each phase is independently usable; nothing in
 
 Manifold is a single deployable unit composed of one frontend bundle and one backend codebase that runs three logical roles from the same process image (API, sync/alarm workers can be split into a second container at deploy time — see §12). All background work — sync from v0, and alarm evaluation and notification dispatch from v1 — runs as **BullMQ jobs backed by a required Redis instance**; there is no in-process-only scheduling path. The alarm evaluator and notifier dispatcher are v1 additions; v0 runs the API server, sync workers, and Redis/BullMQ.
 
-```plantuml
-@startuml
-skinparam componentStyle rectangle
-skinparam defaultTextAlignment center
+```mermaid
+%%{init: {"flowchart": {"curve": "linear"}}}%%
+flowchart TB
+    User([User])
 
-actor User
+    subgraph Client
+        SPA["SPA Frontend<br>React + Vite + TanStack<br>(generated OpenAPI client)"]
+    end
 
-package "Client" {
-  [SPA Frontend\nReact + Vite + TanStack\n(generated OpenAPI client)] as SPA
-}
+    subgraph Server["Manifold API Server"]
+        API["API<br>session auth · Admin guard<br>grant-scope resolver · REST"]
+        Sync["Sync Workers<br>(v0)"]
+        AlarmEval["Alarm Evaluator<br>(v1)"]
+        Notify["Notifier Dispatcher<br>(v1 email/webhook,<br>v2 Slack/Telegram)"]
+    end
 
-package "Manifold API Server" {
-  [API\nsession auth · Admin guard\ngrant-scope resolver · REST] as API
-  [Sync Workers\n(v0)] as Sync
-  [Alarm Evaluator\n(v1)] as AlarmEval
-  [Notifier Dispatcher\n(v1 email/webhook,\nv2 Slack/Telegram)] as Notify
-}
+    KP["KeyProvider<br>age-keyfile (v0) | vault-transit (v2)"]
+    DB[("Database<br>SQLite (default)<br>PostgreSQL / MariaDB (v1)")]
+    Redis[["Redis<br>BullMQ job queue (required)"]]
 
-[KeyProvider\nage-keyfile (v0) | vault-transit (v2)] as KP
-database "Database\nSQLite (default)\nPostgreSQL / MariaDB (v1)" as DB
-queue "Redis\nBullMQ job queue (required)" as Redis
-
-User --> SPA
-SPA --> API : HTTPS
-API --> Sync
-API --> AlarmEval
-API --> Notify
-Sync --> DB
-AlarmEval --> DB
-Notify --> DB
-API --> KP
-Sync --> KP
-Notify --> KP
-API --> Redis : enqueue jobs
-Sync --> Redis : BullMQ worker
-AlarmEval --> Redis : BullMQ worker
-Notify --> Redis : BullMQ worker
-@enduml
+    User --> SPA
+    SPA -->|HTTPS| API
+    API --> Sync
+    API --> AlarmEval
+    API --> Notify
+    Sync --> DB
+    AlarmEval --> DB
+    Notify --> DB
+    API --> KP
+    Sync --> KP
+    Notify --> KP
+    API -->|enqueue jobs| Redis
+    Sync -->|BullMQ worker| Redis
+    AlarmEval -->|BullMQ worker| Redis
+    Notify -->|BullMQ worker| Redis
 ```
 
 ### Component responsibilities
@@ -182,58 +179,34 @@ Field lists below are derived directly from what the screens and mocks display, 
 
 ### Entity relationships
 
-```plantuml
-@startuml
-hide circle
-hide empty members
+```mermaid
+erDiagram
+    User ||--o{ Session : ""
+    User ||--o{ PasskeyCredential : ""
+    User ||--o| TOTPCredential : ""
+    User ||--o{ Invite : "invited_by"
+    User ||--o{ AccessGrant : "grantor"
+    User ||--o{ AccessGrant : "grantee"
+    User ||--o{ Connection : "owner"
+    User ||--o{ Account : "owner"
+    User ||--o{ Alarm : "owner"
+    User ||--o{ Notifier : "owner"
 
-class User
-class Session
-class PasskeyCredential
-class TOTPCredential
-class Invite
-class AccessGrant
-class Connection
-class SyncRun
-class Account
-class ProviderAccountLink
-class MergeSuggestion
-class BalanceSnapshot
-class Transaction
-class Card
-class DirectDebit
-class StandingOrder
-class Alarm
-class AlarmEvent
-class Notifier
-class NotificationDelivery
-class InstanceSettings
+    Connection ||--o{ SyncRun : ""
+    Connection ||--o{ ProviderAccountLink : ""
+    Account ||--o{ ProviderAccountLink : ""
+    Account ||--o{ BalanceSnapshot : ""
+    Account ||--o{ Transaction : ""
+    Account ||--o{ Card : ""
+    Account ||--o{ DirectDebit : ""
+    Account ||--o{ StandingOrder : ""
+    Account }o--o{ MergeSuggestion : "a / b (v3)"
 
-User "1" -- "*" Session
-User "1" -- "*" PasskeyCredential
-User "1" -- "0..1" TOTPCredential
-User "1" -- "*" Invite : invited_by
-User "1" -- "*" AccessGrant : grantor
-User "1" -- "*" AccessGrant : grantee
-User "1" -- "*" Connection : owner
-User "1" -- "*" Account : owner
-User "1" -- "*" Alarm : owner
-User "1" -- "*" Notifier : owner
+    Alarm ||--o{ AlarmEvent : ""
+    Notifier ||--o{ NotificationDelivery : ""
+    AlarmEvent |o--o{ NotificationDelivery : ""
 
-Connection "1" -- "*" SyncRun
-Connection "1" -- "*" ProviderAccountLink
-Account "1" -- "*" ProviderAccountLink
-Account "1" -- "*" BalanceSnapshot
-Account "1" -- "*" Transaction
-Account "1" -- "*" Card
-Account "1" -- "*" DirectDebit
-Account "1" -- "*" StandingOrder
-Account "*" -- "*" MergeSuggestion : a / b (v3)
-
-Alarm "1" -- "*" AlarmEvent
-Notifier "1" -- "*" NotificationDelivery
-AlarmEvent "0..1" -- "*" NotificationDelivery
-@enduml
+    InstanceSettings
 ```
 
 ### Cross-dialect storage
@@ -269,7 +242,7 @@ Server-side session record (not a JWT). One row per signed-in device/browser.
 | Entity | Field | Notes |
 |---|---|---|
 | PasskeyCredential | `id`, `user_id`, `credential_id`, `public_key`, `sign_count`, `device_label`, `created_at`, `last_used_at` | WebAuthn credential. Device label shown in Settings → Security (e.g. "MacBook Pro · Touch ID"). |
-| TOTPCredential | `id`, `user_id`, `secret_ciphertext`, `enabled_at`, `recovery_codes_hashed[]` | One per user; recovery codes are single-use, stored hashed. |
+| TOTPCredential | `id`, `user_id`, `secret_ciphertext`, `enabled_at`, `recovery_codes_hashed[]` | One per user; recovery codes are single-use, stored hashed — 10 codes, policy in §6. |
 
 ### Invite — v0 (link-based); emailed delivery — v1
 
@@ -299,14 +272,14 @@ One row per (grantor, grantee, resource_group), expressing what the grantee may 
 | Field | Notes |
 |---|---|
 | `id`, `user_id` (owner) | |
-| `provider` | `json_import` (default) \| `truelayer` at v0. `plaid` \| `gocardless` \| `nordigen` added in v3 via the same registry — no schema change needed, just new registry entries. |
+| `provider` | `json_import` (default) \| `truelayer` at v0. `plaid` \| `enablebanking` added in v3 via the same registry — no schema change needed, just new registry entries. |
 | `display_name` | User-supplied for JSON imports (e.g. "Wise EUR"); provider name for OAuth connections. |
 | `status` | `connected` \| `reauth_required` \| `error` \| `disconnected`. |
 | `credentials_ciphertext` | OAuth tokens / import auth (basic/bearer), field-encrypted (§8). |
 | `consent_scopes` | What was authorized, shown in Connection Detail. |
 | `created_at`, `last_sync_at` | |
 
-> **Provider scope note:** v0 ships exactly two providers — `json_import` (the default, zero-external-dependency path) and `truelayer` (OAuth). The interactive mock's Connections screen and Settings → Providers tab additionally list Plaid, GoCardless, and Nordigen; these are v3 registry entries, not v0 work. Build the provider abstraction as a registry/plugin shape from v0 so v3 is additive.
+> **Provider scope note:** v0 ships exactly two providers — `json_import` (the default, zero-external-dependency path) and `truelayer` (OAuth). The interactive mock's Connections screen and Settings → Providers tab list additional providers; the actual v3 registry target is `plaid` \| `enablebanking`. Enable Banking (enablebanking.com, FIN-FSA-licensed AISP, 2,611 banks across 30 EEA+UK countries) fills the EEA slot; its restricted mode (own-accounts-only, pre-contract) is the plausible self-hoster path but is unverified; spike before v3 commits to it. Build the provider abstraction as a registry/plugin shape from v0 so v3 is additive.
 
 ### SyncRun — v0
 
@@ -365,8 +338,8 @@ Manifold separates the **canonical account** the user reasons about from the **p
 | Field | Notes |
 |---|---|
 | `id`, `account_id` | |
-| `merchant` | |
-| `typical_amount`, `currency` | |
+| `merchant` | Encrypted (§8) — provider-derived counterparty. |
+| `typical_amount`, `currency` | `typical_amount` encrypted (§8); `currency` plaintext (filterable enum). |
 | `frequency` | e.g. `Monthly`. |
 | `confidence` | `high` \| `estimated` \| `variable` — metadata badges, deliberately not teal/red (they are not errors). Basic scoring in v1; refined confidence scoring in v2. |
 | `next_predicted_date` | |
@@ -377,8 +350,8 @@ Manifold separates the **canonical account** the user reasons about from the **p
 | Field | Notes |
 |---|---|
 | `id`, `account_id` | |
-| `reference` | e.g. "Rent — Rivera Lettings". |
-| `amount`, `currency` | Always an outflow; shown in destructive color per the brief. |
+| `reference` | Encrypted (§8) — free text naming counterparty/purpose, e.g. "Rent — Rivera Lettings". |
+| `amount`, `currency` | `amount` encrypted (§8); always an outflow, shown in destructive color per the brief. `currency` plaintext. |
 | `frequency`, `next_due_date` | |
 
 ### Alarm — v1
@@ -430,7 +403,7 @@ Singleton row, Admin-managed.
 |---|---|---|
 | `instance_name` | v0 | e.g. "Rivera Household", shown on the login screen. |
 | `session_idle_timeout_minutes` | v0 | Drives the idle-warning modal. |
-| `provider_credentials` | v0 | Per-provider OAuth client id/secret (TrueLayer at v0), ciphertext, never exposed to non-Admin users. Extended with Plaid/GoCardless/Nordigen credential slots in v3. |
+| `provider_credentials` | v0 | Per-provider OAuth client id/secret (TrueLayer at v0), ciphertext, never exposed to non-Admin users. Extended with Plaid/Enable Banking credential slots in v3. |
 | `password_policy` | v0 | JSON: min length, complexity rules. |
 | `smtp_host`, `smtp_port`, `smtp_user`, `smtp_pass_ciphertext`, `smtp_from` | v1 | Enables emailed invites and any future transactional email. |
 
@@ -500,6 +473,8 @@ REST resources mirror the sidebar navigation and settings tabs. Grouped here by 
 # v2
 /me/grants                       GET/PUT       grants I've given, per grantee/resource_group
 /me/shared-with-me               GET           grants others have given me
+/settings/users/invite-collaborator  POST      (admin-only; invite + pre-seeded grants — see §7)
+/me/sharing-requests             POST          non-Admin "invite & set access" → queued Admin approval (§7)
 
 # v3
 /accounts/merge-suggestions      GET
@@ -534,7 +509,9 @@ Both paths converge on the same session-creation step.
 ### Second factor — v1
 
 - **TOTP** (authenticator app) is available as an opt-in second factor on top of password sign-in, toggled from Settings → Security.
-- **Recovery codes** are issued when TOTP is enabled, single-use, stored hashed.
+- **Recovery codes**: **10 codes** issued when TOTP is enabled, each 10 characters of Crockford base32 (no ambiguous characters), displayed as `xxxxx-xxxxx`. Single-use, stored hashed (`recovery_codes_hashed[]`), consumed on use. Shown **once, in full, at enable time** (with copy and download-as-text actions, the latter carrying an insecure-storage warning); never re-displayable afterwards.
+- **Regeneration** invalidates all prior codes and issues a fresh 10 as an atomic swap; it requires re-authentication (password or passkey) within the session. Settings → Security shows a warning banner at **≤3 unused codes** (also surfaced on the next sign-in after crossing the threshold), and consuming the last code forces a regenerate prompt.
+- Pre-v1 there is no SMTP, so a user who loses both their authenticator and their recovery codes falls back to an Admin-assisted reset — the same story as pre-v1 password reset above.
 - Passkey sign-in does not additionally require TOTP (the passkey ceremony is itself a strong second factor).
 
 ### Sessions
@@ -599,7 +576,11 @@ There is no tenant or organization boundary above the user level. An account's "
 
 ### Invite issuance stays instance-level
 
-Invite creation is an Admin-only, instance-level management action (§6) — it is not something an ordinary user does from their own Sharing settings. The interactive mock's Sharing screen shows an inline "invite & set access" box that lets a user type an email and immediately invite + grant access in one step; that affordance is **out of scope until v2**, when peer sharing exists at all. When it's built, it should call the same Admin-gated invite endpoint under the hood (or a narrower "invite a collaborator and pre-seed a grant" endpoint if that becomes a deliberate v2 decision) rather than becoming a second, ungated invite path.
+Invite creation is an Admin-only, instance-level management action (§6) — it is not something an ordinary user does from their own Sharing settings. The interactive mock's Sharing screen shows an inline "invite & set access" box that lets a user type an email and immediately invite + grant access in one step; that affordance is **out of scope until v2**, when peer sharing exists at all.
+
+**Decided (v2 shape):** a new, narrower endpoint — `POST /settings/users/invite-collaborator` with payload `{ email, resource_grants: [{ resource_group, level }] }` — still gated by `require_admin`, exactly like `/settings/users` `POST`. It creates the `Invite` row and stages the requested grants as **pending intent stored on the `Invite` row itself** (the invitee has no `User` row yet); on accept, each staged grant is materialized as an `AccessGrant` with **`grantor_id` fixed to the inviting Admin's own `user_id`** — the endpoint cannot pre-seed grants over anyone else's data, so it cannot forge cross-user access. Owners other than the inviter grant access themselves, post-accept, through the normal `/me/grants` path.
+
+This stays one code path, one gate: exactly one endpoint family mints `Invite` rows, and every member of it carries `require_admin`. The Sharing screen's inline box calls `invite-collaborator` when the current user is an Admin; for a non-Admin it instead submits a **request-to-Admin** (`POST /me/sharing-requests`, a queued approval an Admin acts on) — it is never wired through to live invite creation, enforced server-side, so no second ungated invite path can appear.
 
 ---
 
@@ -609,15 +590,26 @@ Invite creation is an Admin-only, instance-level management action (§6) — it 
 
 ### Model
 
-Each user has a per-user **Data Encryption Key (DEK)**. Sensitive financial fields are encrypted field-by-field with AES-GCM using the owning user's DEK before being written to the database:
+Each user has a per-user **Data Encryption Key (DEK)**. Sensitive financial fields are encrypted field-by-field with AES-GCM using the owning user's DEK before being written to the database.
 
-- `Transaction.merchant` / `description`, `amount`, `raw_payload_ciphertext`
-- `BalanceSnapshot.balance` (where stored independently of the transaction stream)
-- `Connection.credentials_ciphertext` (OAuth tokens, import auth secrets)
-- `Notifier.config_ciphertext` (webhook URLs, bot tokens, email targets) — v1, once Notifiers exist
+**Deciding principle:** a field is encrypted **iff it is a provider-sourced financial fact or a secret/credential**; it stays plaintext **iff it is a user-chosen structural label, or an enum/id needed for indexing, filtering, or sorting**. Derived tables inherit the encryption of their source fields — a recurrence row derived from encrypted transactions must not leak those values back into plaintext.
+
+Encrypted fields (definitive list):
+
+- `Transaction.merchant` / `description`, `amount`, `raw_payload_ciphertext` — v0
+- `BalanceSnapshot.balance` (where stored independently of the transaction stream) — v0
+- `Connection.credentials_ciphertext` (OAuth tokens, import auth secrets) — v0
+- `DirectDebit.merchant`, `DirectDebit.typical_amount` — v1 (derived from encrypted transactions)
+- `StandingOrder.reference`, `StandingOrder.amount` — v1 (`reference` is free text naming counterparty/purpose — the most identifying field in the app)
+- `Notifier.config_ciphertext` (webhook URLs, bot tokens, email targets) — v1
+- `TOTPCredential.secret_ciphertext` — v1
 - `InstanceSettings.smtp_pass_ciphertext` (v1) and `InstanceSettings.provider_credentials` (v0; instance-level, not per-user, but still never stored in plain application config)
 
-Non-sensitive structural fields (ids, timestamps, account names, alarm rule trees, state enums) are stored in the clear — they are needed for indexing, filtering, and sorting without triggering a decrypt on every list query. All ciphertext columns are stored as `TEXT`/`BLOB` per §4's cross-dialect storage note — this must work across sqlite/postgres/mariadb identically.
+Explicitly plaintext (audited rulings): `Account.name`, `Card.name`, `Connection.display_name` (user-chosen labels, needed for list/sort); `Card.masked_number` and `ProviderAccountLink.masked_identifier` (masked by design); `Session.device_label` and `PasskeyCredential.device_label` (parsed UA, non-financial); `Transaction.category` (descriptive enum powering the dashboard widget and table filter); ids, timestamps, alarm rule trees, state enums.
+
+Two consequences to build for: encrypted amount columns cannot be SQL-sorted or range-filtered — sort/filter client-side after decrypt (per-user volumes are small); and recurrence-detection clustering over encrypted `merchant` runs inside the sync worker, where the owner's DEK is already unwrapped (§9), never as SQL grouping.
+
+All ciphertext columns are stored as `TEXT`/`BLOB` per §4's cross-dialect storage note — this must work across sqlite/postgres/mariadb identically.
 
 ### Key custody
 
@@ -638,6 +630,18 @@ Two backends:
 | `vault-transit` | v2 (opt-in) | HashiCorp Vault's Transit engine | KEK never leaves Vault; adds key rotation and audit logging as a Vault-native capability. |
 
 Every wrapped DEK carries a `wrap_version` from v0, even though rotation and dual-read only become exercised once `vault-transit` lands in v2 — so a KEK rotation (or a backend migration from `age-keyfile` to `vault-transit`) can be rolled out as a dual-read: the API tries the current `wrap_version` first, falls back to reading with the prior version's KEK, and re-wraps to the new version lazily (or via a one-off migration job).
+
+`wrap_version` values are **namespaced per backend** (e.g. `age-keyfile` owns `1xxx`, `vault-transit` owns `2xxx`) so that dispatch from a stored `wrap_version` to the backend that can unwrap it is never ambiguous.
+
+### Backend migration runbook — `age-keyfile` → `vault-transit` (v2)
+
+1. Stand up Vault Transit and create the key. Configure `vault-transit` **alongside** the existing age config: vault becomes the primary (write) backend, age stays as fallback reader. Do not remove the age keyfile.
+2. New wraps and re-wraps use the vault backend's `wrap_version` namespace; existing age wraps keep their old versions. `unwrapDEK` dispatches on the stored `wrap_version` to the owning backend.
+3. **Lazy re-wrap:** on any successful DEK unwrap via the age fallback, immediately re-wrap under vault and persist the new ciphertext + `wrap_version` — idempotent, transactional per row, so a crash leaves every row readable under exactly one backend.
+4. **Migration job:** a one-off BullMQ job walks every wrapped-DEK row and performs the same unwrap → re-wrap, so migration completes without waiting for organic access. On Vault being unreachable the job halts and retries with backoff; no row is ever left half-wrapped.
+5. **Verify:** count rows by `wrap_version` — done when zero age-namespace rows remain. Assert a decrypt-roundtrip on a sample before and after.
+6. **Retire:** after zero age rows have held for an N-day burn-in, remove the age keyfile from the fallback config.
+7. **Rollback:** until the keyfile is retired, rollback = flip the primary back to `age-keyfile` and run the migration job in reverse (vault → age re-wrap). **The age keyfile is the rollback anchor — keep it until the burn-in passes.** During the dual-backend window both the keyfile and Vault access are live-critical; treat that widened blast radius as temporary and bounded by the migration job's runtime.
 
 ### Threat-model boundary — read this before assuming more than it says
 
@@ -661,30 +665,26 @@ Both of those server-side jobs necessarily hold the ability to unwrap any active
 
 ### Connection lifecycle
 
-```plantuml
-@startuml
-start
-:Add Connection;
-if (Provider?) then (TrueLayer)
-  :OAuth redirect to\nprovider consent screen;
-  :Callback confirms scopes;
-else (JSON import)
-  :Upload file or URL\n+ auth (none/basic/bearer);
-endif
-:Connection created\n(status: connected);
-:SyncRun enqueued;
-if (Provider?) then (TrueLayer)
-  :Fetch raw records\n(provider API call);
-else (JSON import)
-  :Parse / validate import;
-endif
-:Normalize into domain model\n(Transaction, BalanceSnapshot);
-:Account matching / merge-suggestion\ndetection (v3);
-:SyncRun marked ok/error;
-:Connection.last_sync_at updated;
-:Alarm evaluator triggered\n(post-sync, v1);
-stop
-@enduml
+```mermaid
+%%{init: {"flowchart": {"curve": "linear"}}}%%
+flowchart TD
+    Start([Add Connection]) --> P1{Provider?}
+    P1 -->|TrueLayer| OAuth["OAuth redirect to<br>provider consent screen"]
+    OAuth --> Callback["Callback confirms scopes"]
+    P1 -->|JSON import| Upload["Upload file or URL<br>+ auth (none/basic/bearer)"]
+    Callback --> Created["Connection created<br>(status: connected)"]
+    Upload --> Created
+    Created --> Enqueued["SyncRun enqueued"]
+    Enqueued --> P2{Provider?}
+    P2 -->|TrueLayer| Fetch["Fetch raw records<br>(provider API call)"]
+    P2 -->|JSON import| Parse["Parse / validate import"]
+    Fetch --> Normalize["Normalize into domain model<br>(Transaction, BalanceSnapshot)"]
+    Parse --> Normalize
+    Normalize --> Matching["Account matching / merge-suggestion<br>detection (v3)"]
+    Matching --> Marked["SyncRun marked ok/error"]
+    Marked --> LastSync["Connection.last_sync_at updated"]
+    LastSync --> AlarmEval["Alarm evaluator triggered<br>(post-sync, v1)"]
+    AlarmEval --> Stop([Done])
 ```
 
 - **TrueLayer** connections go through OAuth: redirect to provider consent, callback confirms scopes, first sync is queued immediately. If the provider revokes or expires the token, the connection status flips to `reauth_required` and the Connections screen surfaces a destructive "Re-authorize" CTA; from v1, a dedicated Alarm can also watch connection status directly (the mock's "Revolut connection health" alarm: `status != CONNECTED`).
@@ -701,6 +701,31 @@ Account matching runs duplicate-detection heuristics after each sync and produce
 
 Suggestions surface as a dismissible bar at the top of `/accounts` ("N accounts may be duplicates — Review"). The merge flow lets the user pick, per candidate pair, which side becomes canonical; merging reassigns the losing side's `ProviderAccountLink` rows onto the surviving `Account` and archives the losing `Account`, preserving all historical transactions and balance history under the canonical account. Merging is exposed to grant-holders only under the `identities` resource group at `RW` (mechanism ships v2, feature ships v3), with the destructive-confirmation requirement from §7.
 
+### Recurrence detection — v1 (algorithm); v2 (scoring)
+
+Runs post-sync inside the sync worker (where the owner's DEK is already unwrapped — `merchant` is ciphertext in the database, §8) and populates `DirectDebit` rows.
+
+- **Clustering:** group same-account transactions by normalized merchant — lowercase, trailing reference IDs and dates stripped. Merchant normalization is the known weak link (provider strings vary); treat the normalizer as a maintained component, not a one-off regex.
+- **Minimum evidence:** a cluster becomes a candidate at **≥3 occurrences** — two points draw any line; the third tests it.
+- **Period fit:** inter-arrival gaps snap to the nearest canonical period (weekly 7d, fortnightly 14d, monthly 28–31d, quarterly, annual) with a tolerance window scaled to the period: **±2d weekly, ±4d monthly, ±10d annual**.
+- **Amount tolerance:** coefficient of variation (stddev/mean) over the cluster's amounts.
+- **Tier mapping:**
+  - `high` — ≥3 hits, gaps within window, amount CV ≤ 2% (fixed-amount fixed-date: subscriptions, standing orders).
+  - `estimated` — ≥3 hits, gaps within window, amount CV 2–15% (predictable cadence, drifting amount).
+  - `variable` — ≥3 hits, amount CV > 15%, or gaps fitting the period only at twice the window (utilities).
+- `typical_amount` = cluster **median** (robust to a one-off double-charge); `next_predicted_date` = last occurrence + modal period.
+- The CV thresholds (2% / 15%) and windows are **seed values, exposed as instance-tunable settings** if the false-tier rate proves high.
+
+**v2 "improved confidence scoring"** concretely means: replace the fixed thresholds with a **recency-weighted score** (exponential decay, so a pattern that stopped four months ago decays out of `high` instead of freezing there), add a **missed-occurrence penalty** (an expected-but-absent hit downgrades the tier), allow **seasonal patterns** (annual/quarterly need only 2 hits once ≥1 year of history exists), and back each badge with a **0–100 numeric score** of which the tier is a bucketing.
+
+### Multi-currency conversion — v3
+
+- **Rate source: Frankfurter** (ECB-backed, keyless, self-hostable). The instance setting is a base URL, defaulting to the public `api.frankfurter.dev`; running the Frankfurter container next to Manifold is the documented opt-in for zero-external-dependency parity with the rest of the stack.
+- **Cadence: daily** — one BullMQ repeatable job at ~16:30 CET (after the ECB's ~16:00 publish), caching into an `fx_rate(date, base, quote, rate)` table. Rates are public reference data — plaintext, no encryption. Intraday rates are false precision for an observability tool.
+- **Historical charts convert at the rate-at-the-time** — each `BalanceSnapshot` converts at the rate for its `as_of` date, so history is immutable: a chart must not rewrite last year's net worth because a currency moved today. Current totals use the latest cached rate.
+- Weekend/holiday `as_of` dates carry forward the last published rate (the ECB does not publish on weekends). `as_of` dates predating the FX table are interpolated from the nearest prior rate and **surfaced as estimated**.
+- The ECB set covers ~30 major currencies, no crypto or exotics. A total containing an unconvertible pair is labeled **"partial"** — never silently fabricated.
+
 ---
 
 ## 10. Alarm engine & notifications
@@ -716,35 +741,35 @@ Alarms are evaluated:
 
 ### State machine
 
-```plantuml
-@startuml
-[*] --> PENDING : create alarm
+```mermaid
+%%{init: {"flowchart": {"curve": "linear"}}}%%
+stateDiagram-v2
+    [*] --> PENDING : create alarm
 
-PENDING --> OK : first evaluation,\ncondition not met
-PENDING --> FIRING : first evaluation,\ncondition met
+    PENDING --> OK : first evaluation, condition not met
+    PENDING --> FIRING : first evaluation, condition met
 
-OK --> OK : evaluated,\ncondition not met
-OK --> FIRING : condition met\n(notification dispatched)
+    OK --> OK : evaluated, condition not met
+    OK --> FIRING : condition met (notification dispatched)
 
-FIRING --> RESOLVED : condition\nno longer met
+    FIRING --> RESOLVED : condition no longer met
 
-RESOLVED --> RESOLVED : evaluated,\ncondition not met
-RESOLVED --> FIRING : condition met again\n(notification dispatched)
+    RESOLVED --> RESOLVED : evaluated, condition not met
+    RESOLVED --> FIRING : condition met again (notification dispatched)
 
-OK --> MUTED : user mutes
-PENDING --> MUTED : user mutes
-FIRING --> MUTED : user mutes
-RESOLVED --> MUTED : user mutes
+    OK --> MUTED : user mutes
+    PENDING --> MUTED : user mutes
+    FIRING --> MUTED : user mutes
+    RESOLVED --> MUTED : user mutes
 
-MUTED --> MUTED : still evaluates,\nnever notifies
-MUTED --> OK : user unmutes\n(no retroactive notify)
+    MUTED --> MUTED : still evaluates, never notifies
+    MUTED --> OK : user unmutes (no retroactive notify)
 
-note right of MUTED
-  Muted alarms keep evaluating and
-  keep writing AlarmEvent rows;
-  only notifier dispatch is suppressed.
-end note
-@enduml
+    note right of MUTED
+        Muted alarms keep evaluating and
+        keep writing AlarmEvent rows;
+        only notifier dispatch is suppressed.
+    end note
 ```
 
 | State | Meaning |
@@ -887,9 +912,13 @@ Migrations run automatically on backend startup, forward-only, from v0. On Postg
 
 ## 13. Open questions
 
-- **Recurrence-detection algorithm.** The confidence tiers (`high` / `estimated` / `variable`, v1) are evidenced by the mocks, but the actual detection algorithm (matching window, amount-variance tolerance, minimum occurrence count before a pattern is surfaced) is undecided, as is the specific improvement planned for v2's "improved recurrence confidence scoring."
-- **Multi-currency conversion source (v3).** v0–v2 have no cross-currency totals; v3 adds a "multi-currency conversion display." The live FX rate source, refresh cadence, and whether historical balance charts re-convert at the rate-at-the-time or the current rate are all undecided.
-- **Exact encrypted-field list.** §8 lists the fields encryption should cover based on what's sensitive and what's shown in the mocks; a full audit against the final schema (e.g. whether `Account.name` or `Card.name`, which are user-chosen labels rather than provider-sourced financial facts, need encryption) is still needed.
-- **KeyProvider backend migration procedure.** Rotating `wrap_version` within a backend is covered conceptually in §8; the operational runbook for migrating an existing instance from `age-keyfile` to `vault-transit` at the v2 boundary (or back) is not yet written.
-- **TOTP recovery code count and regeneration policy (v1).** Standard practice (e.g. 10 single-use codes, regenerate-invalidates-all) is assumed but not decided.
-- **v2 invite-and-share endpoint shape.** §7 resolves that invite creation stays Admin-only through v1, and defers the Sharing screen's inline "invite & set access" box to v2. The exact v2 endpoint shape — whether it's literally the same Admin-gated `/settings/users` (renamed accordingly) or a new narrower "invite a collaborator with a pre-seeded grant" endpoint — is not yet decided.
+**None outstanding.** The six questions previously listed here were resolved on 2026-07-06 and folded into the body of this document:
+
+| Resolved question | Decision (short) | Where |
+|---|---|---|
+| Recurrence-detection algorithm | ≥3 occurrences, period windows ±2d/±4d/±10d, amount CV tiers ≤2% / 2–15% / >15%, median `typical_amount`; v2 = recency-weighted 0–100 score + missed-occurrence penalty + seasonal patterns | §9 |
+| Multi-currency conversion source (v3) | Frankfurter (ECB, keyless, self-hostable), daily cached `fx_rate` table, historical charts convert at rate-at-the-time | §9 |
+| Exact encrypted-field list | Principle: encrypt iff provider-sourced financial fact or secret; `DirectDebit.merchant`/`typical_amount` and `StandingOrder.reference`/`amount` added; `Account.name`, `Card.name`, `device_label`s, `category` ruled plaintext | §8 |
+| KeyProvider backend migration procedure | Dual-read + lazy re-wrap + sweep job, namespaced `wrap_version`, age keyfile kept as rollback anchor through burn-in | §8 |
+| TOTP recovery code count/regeneration (v1) | 10 × 10-char Crockford base32, show-once, regen-invalidates-all (atomic, re-auth required), warn at ≤3 remaining | §6 |
+| v2 invite-and-share endpoint shape | New narrower Admin-gated `POST /settings/users/invite-collaborator` with grants staged on the `Invite`, grantor fixed to inviter; non-Admins get a request-to-Admin queue | §7, §5 |
